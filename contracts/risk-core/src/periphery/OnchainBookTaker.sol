@@ -148,7 +148,26 @@ contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
   function placeOrder(OnchainBook.PlaceOrder calldata q, bytes calldata optionalReport)
     external
     delegated
-    returns (uint filled, uint avgPrice, uint restLots)
+    returns (uint, uint, OnchainBook.Rest memory)
+  {
+    return _placeOrder(q, optionalReport);
+  }
+
+  /// @notice OnchainBook.onAct's Place: `args` is abi.encode(PlaceOrder), which must be for `accountId`.
+  function placeOrderFor(uint accountId, bytes calldata args)
+    external
+    delegated
+    returns (uint, uint, OnchainBook.Rest memory)
+  {
+    OnchainBook.PlaceOrder memory q = abi.decode(args, (OnchainBook.PlaceOrder));
+    if (q.accountId != accountId) revert OnchainBook.OB_NotAuthorized();
+    return _placeOrder(q, "");
+  }
+
+  /// @dev The take part of an order, and what is left to rest, for the book to post (`r.lots` 0: nothing rests).
+  function _placeOrder(OnchainBook.PlaceOrder memory q, bytes memory optionalReport)
+    internal
+    returns (uint filled, uint avgPrice, OnchainBook.Rest memory r)
   {
     OnchainBook.Market memory m = _open(q.marketId, q.deadline);
     address owner_ = _authorize(q.accountId);
@@ -178,12 +197,13 @@ contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
     } else {
       (filled, avgPrice) = _take(t, optionalReport);
     }
+    r = OnchainBook.Rest(q.marketId, q.accountId, owner_, q.isBuy, tick, 0, q.expiry, q.reduceOnly);
     if (q.orderType == OnchainBook.OrderType.Limit || q.orderType == OnchainBook.OrderType.PostOnly) {
-      restLots = (amount - filled) / m.lotSize;
+      r.lots = (amount - filled) / m.lotSize;
     }
   }
 
-  function _take(OnchainBook.TakeOrder memory o, bytes calldata optionalReport)
+  function _take(OnchainBook.TakeOrder memory o, bytes memory optionalReport)
     internal
     returns (uint filled, uint avgPrice)
   {
@@ -554,7 +574,7 @@ contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
       }
 
       if (resting) {
-        if (_walkLevel(m, o, takerOwner, p, w.restTick)) --p.levelsLeft;
+        if (_walkLevel(m, o, p, w.restTick)) --p.levelsLeft;
         (w.rest, w.restTick) = _nextLevel(s._fifo[o.marketId], o.isBuy, w.restTick);
         continue;
       }
@@ -586,13 +606,11 @@ contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
 
   /// @dev Plan one resting level, oldest order first. Returns whether it counts against maxLevels: something filled,
   ///      or DecrementTake cancelled size.
-  function _walkLevel(
-    OnchainBook.Market memory m,
-    OnchainBook.TakeOrder memory o,
-    address takerOwner,
-    Pass memory p,
-    uint tick
-  ) internal view returns (bool counted) {
+  function _walkLevel(OnchainBook.Market memory m, OnchainBook.TakeOrder memory o, Pass memory p, uint tick)
+    internal
+    view
+    returns (bool counted)
+  {
     FifoBookLib.Book storage b = s._fifo[o.marketId];
     uint32 id = (o.isBuy ? b.asks : b.bids).levels[tick].head;
     while (id != 0 && p.remainingLots > 0) {
@@ -617,8 +635,10 @@ contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
 
       uint c = _cpOf(p, acc);
       if (c == type(uint).max) {
-        address owner_ = subAccounts.ownerOf(acc);
-        if (owner_ == takerOwner) {
+        // Self-trade on a resting order is by account, not owner: the BookCustodian owns every app user's account,
+        // so by owner every custodian take would cross every custodian order. (Splines keep v2's owner rule: a maker
+        // account is never custodian-held.)
+        if (acc == o.takerAccountId) {
           if (o.selfTradeMode == OnchainBook.SelfTradeMode.Abort) revert OnchainBook.OB_SelfTrade();
           if (o.selfTradeMode == OnchainBook.SelfTradeMode.CancelResting) {
             _drop(p, here, OnchainBook.OrderRemoval.SelfTrade);
@@ -632,7 +652,7 @@ contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
           continue;
         }
         // Facts on chain, whoever takes: the account changed hands since it posted, or is in an auction
-        if (owner_ != b.accounts[acc].owner || m.engine.liquidation().isAuctionLive(acc)) {
+        if (subAccounts.ownerOf(acc) != b.accounts[acc].owner || m.engine.liquidation().isAuctionLive(acc)) {
           _addBad(p, acc);
           continue;
         }

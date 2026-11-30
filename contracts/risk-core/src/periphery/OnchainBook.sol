@@ -220,7 +220,7 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
     bytes managerData;
   }
 
-  /// @dev An order to rest, as `_post` takes it.
+  /// @dev An order to rest, as `_post` takes it and the taker engine returns it.
   struct Rest {
     uint marketId;
     uint accountId;
@@ -236,6 +236,14 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
   struct OrderParams {
     uint32 minLots;
     uint32 maxOrders;
+  }
+
+  /// @dev What `onAct` does, for BookCustodian's action modules
+  enum CustodianAction {
+    Place,
+    Cancel,
+    Change,
+    CancelAll
   }
 
   enum OrderRemoval {
@@ -648,7 +656,7 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
   ///         contract may call it.
   function relayQuote(TakeOrder calldata o) external returns (uint, uint, uint, uint) {
     if (msg.sender != address(this)) revert OB_NotAuthorized();
-    return abi.decode(_delegate(abi.encodeCall(OnchainBookTaker.quote, (o))), (uint, uint, uint, uint));
+    _forward(abi.encodeCall(OnchainBookTaker.quote, (o)));
   }
 
   ////////////
@@ -661,29 +669,19 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
    *         caller must own the account or be its owner's operator. A PostOnly order reads the stored index and posts
    *         no reports. Returns what filled and the resting order's id, 0 if nothing rests.
    */
-  function placeOrder(PlaceOrder calldata q, bytes calldata)
+  function placeOrder(PlaceOrder calldata, bytes calldata)
     external
     nonReentrant
     returns (uint filled, uint avgPrice, uint orderId)
   {
-    uint restLots;
-    (filled, avgPrice, restLots) = abi.decode(_delegate(msg.data), (uint, uint, uint));
-    if (restLots > 0) {
-      Market memory m = s.markets[q.marketId];
-      orderId = _post(
-        m,
-        Rest(
-          q.marketId,
-          q.accountId,
-          subAccounts.ownerOf(q.accountId),
-          q.isBuy,
-          q.price / m.tickSize,
-          restLots,
-          q.expiry,
-          q.reduceOnly
-        )
-      );
-    }
+    return _placed(_delegate(msg.data));
+  }
+
+  /// @dev The taker engine took what crosses and returned what is left to rest; post it here.
+  function _placed(bytes memory ret) internal returns (uint filled, uint avgPrice, uint orderId) {
+    Rest memory r;
+    (filled, avgPrice, r) = abi.decode(ret, (uint, uint, Rest));
+    if (r.lots > 0) orderId = _post(s.markets[r.marketId], r);
   }
 
   /**
@@ -696,10 +694,18 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
     nonReentrant
     returns (uint newOrderId)
   {
+    return _changeOrder(marketId, orderId, amount, expiry, 0);
+  }
+
+  /// @dev `onlyAccount` nonzero: the order must be that account's (onAct, where the caller owns many accounts).
+  function _changeOrder(uint marketId, uint orderId, uint amount, uint64 expiry, uint onlyAccount)
+    internal
+    returns (uint newOrderId)
+  {
     uint32 id = orderId.toUint32();
     FifoBookLib.Book storage b = s._fifo[marketId];
     FifoBookLib.Order memory r = b.orders[id];
-    if (r.lots == 0) revert OB_InvalidOrder();
+    if (r.lots == 0 || (onlyAccount != 0 && r.accountId != onlyAccount)) revert OB_InvalidOrder();
     address owner_ = _authorize(r.accountId);
     Market memory m = _market(marketId);
     uint lots = amount / m.lotSize;
@@ -733,11 +739,15 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
   }
 
   function cancelOrder(uint marketId, uint orderId) external nonReentrant {
+    _cancelOrder(marketId, orderId, 0);
+  }
+
+  function _cancelOrder(uint marketId, uint orderId, uint onlyAccount) internal {
     uint32 id = orderId.toUint32();
     FifoBookLib.Book storage b = s._fifo[marketId];
     FifoBookLib.Order storage r = b.orders[id];
-    if (r.lots == 0) revert OB_InvalidOrder();
     uint accountId = r.accountId;
+    if (r.lots == 0 || (onlyAccount != 0 && accountId != onlyAccount)) revert OB_InvalidOrder();
     _authorize(accountId);
     emit OrderRemoved(marketId, id, accountId, OrderRemoval.Cancelled);
     b.remove(id);
@@ -748,9 +758,38 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
     s.purge(marketId, accountId, OrderRemoval.Cancelled);
   }
 
+  /**
+   * @notice BookCustodian's module entry (`IBookCustodianModule.onAct`): the custodian, as owner of `accountId`, calls
+   *         this from `act` after the wallet (or its trading key) signed `data` and the grants for this book. `data` is
+   *         `abi.encode(CustodianAction, bytes)`: Place `(PlaceOrder)` (any type: ImmediateOrCancel is a take that
+   *         leaves a resting order's persisted grant intact, where `BookCustodian.take` would zero it), Cancel
+   *         `(marketId, orderId)`, Change `(marketId, orderId, amount, expiry)`, CancelAll `(marketId)`.
+   *
+   *         The caller must own the account, as for every order function. And because a custodian owns many, every
+   *         action is held to `accountId`, the one the wallet signed for: a place for another account, or a cancel or
+   *         change of another account's order, reverts. A resting order fills later only while the custodian keeps
+   *         this book's grant on the account (`act` with `persist`); `clearGrants` or `exit` takes that away, and the
+   *         next take that reaches the orders purges them.
+   */
+  function onAct(uint accountId, address, address, bytes calldata data) external nonReentrant {
+    _authorize(accountId);
+    (CustodianAction action, bytes memory args) = abi.decode(data, (CustodianAction, bytes));
+    if (action == CustodianAction.Place) {
+      _placed(_delegate(abi.encodeCall(OnchainBookTaker.placeOrderFor, (accountId, args))));
+    } else if (action == CustodianAction.Cancel) {
+      (uint marketId, uint orderId) = abi.decode(args, (uint, uint));
+      _cancelOrder(marketId, orderId, accountId);
+    } else if (action == CustodianAction.Change) {
+      (uint marketId, uint orderId, uint amount, uint64 expiry) = abi.decode(args, (uint, uint, uint, uint64));
+      _changeOrder(marketId, orderId, amount, expiry, accountId);
+    } else {
+      s.purge(abi.decode(args, (uint)), accountId, OrderRemoval.Cancelled);
+    }
+  }
+
   /// @notice Anyone may purge an account's resting orders once they cannot fill: the account changed hands since it
   ///         posted, is in an auction, has withdrawn the book's allowance, or no longer holds the initial margin its
-  ///         orders need (`_ordersCovered`). Returns whether it purged.
+  ///         orders need (`OnchainBookLib.ordersCovered`). Returns whether it purged.
   function pokeOrders(uint marketId, uint accountId) external nonReentrant returns (bool) {
     if (!s.hasOrders(marketId, accountId)) return false;
     Market memory m = _market(marketId);
@@ -859,6 +898,16 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
     bool ok;
     (ok, ret) = taker.delegatecall(data);
     if (!ok) _bubble(ret);
+  }
+
+  /// @dev Run `data` in the taker engine and return its return data as this call's, unread. Its assembly `return`
+  ///      ends the call at once: never from a function with a modifier that has code after `_`, such as
+  ///      `nonReentrant`, which would never release its guard (seen 2026-11-30, every take after the first refused).
+  function _forward(bytes memory data) internal {
+    bytes memory ret = _delegate(data);
+    assembly {
+      return(add(ret, 32), mload(ret))
+    }
   }
 
   function _bubble(bytes memory ret) internal pure {

@@ -6,8 +6,9 @@ Resting limit orders on the OnchainBook, merged with makers' splines in one `tak
 (docs.phoenix.trade/phoenix/matching-engine/fifo-order-book, spline-liquidity) for the semantics. Target: a series
 after 30NOV26; the deployed books are immutable, so this ships as a new book with a new series.
 
-**Status (2026-11-30): phase 2 built in the source, not deployed, not audited.** See "Built" at the end. Phases 1
-(custody for resting orders), 3 (services and app) and 4 (audit, rehearsal, deploy) are not started. The deployed v1
+**Status (2026-11-30): phase 2 built in the source, not deployed, not audited**, with app users' resting orders going
+through the deployed BookCustodian's action modules (the book is its own module, `onAct`). See "Built" at the end.
+Phases 3 (services and app) and 4 (audit, rehearsal, deploy) are not started. The deployed v1
 and v2 books and their makers are untouched: this changes `src/periphery/OnchainBook.sol`, which only a new deployment
 uses.
 
@@ -145,10 +146,30 @@ About 5–7 weeks of build before an audit. The current series expire on 30 Nov;
 ## Built (phase 2, 2026-11-30)
 
 Owner decisions 3 and 4 taken as proposed: **at an equal price splines fill first**; **resting makers pay no fee**.
-Decision 1 is only partly answered by what exists: BookCustodian (option A) is deployed but immutable, and it has no
-post, cancel or change action, so **app users cannot rest orders until a custodian with those actions exists**.
-Self-custodied accounts (option B, makers, routers) can rest orders on the new book directly. Decision 2 belongs to
-that custodian work.
+Decision 1: option A, and **no new custodian is needed.** The deployed BookCustodian has `act`: a wallet (or its
+trading key) signs an action for an allowed module with SubAccounts grants, and `persist` keeps the grants "(a resting
+order)" until spent, `clearGrants` or `exit`. The grant goes to the module and the book settles the fills, so the book
+is the module: `OnchainBook.onAct` (below). An earlier draft of this section said a new custodian was needed; that was
+wrong (corrected 2026-11-30). Self-custodied accounts (makers, routers) rest orders directly. Decision 2 (who pays for
+posts) is the relay's, phase 3.
+
+**Through the custodian** (`onAct`, test: `test/periphery/OnchainBookCustodian.t.sol` against the real BookCustodian):
+
+- To enable: queue the new book as `Kind.Book` (takes) and `Kind.Module` (orders), and `Kind.KeyModule` if trading
+  keys may post; enable each after the 48 hours.
+- `data` = `abi.encode(CustodianAction, args)`: Place `(PlaceOrder)`, Cancel `(marketId, orderId)`, Change
+  `(marketId, orderId, amount, expiry)`, CancelAll `(marketId)`. The caller must own the account (the custodian), and
+  every action is held to the account the wallet signed for: the custodian owns every app account, so without that a
+  wallet could cancel or place for another user's. CancelAll relies on the owner check alone (tested).
+- **Grants are the app's job.** A persisted grant is the total on its key (module, asset, subId), so each new resting
+  order's act must grant the sum of the account's resting size on that side of the series, not its own size.
+- **`BookCustodian.take` wipes a resting order's grant**: it sets the book's grant on the series to the take and then
+  zeroes it (it does not check for persisted keys, `act` does). An account with resting orders must take through
+  `onAct` (Place, `ImmediateOrCancel`, persisting its whole grant), or re-grant after; otherwise its orders can no
+  longer settle and the next take that reaches them purges them (tested).
+- `exit` hands the account back to the wallet: its orders, posted under the custodian, are purged when next reached.
+- **Self-trade on resting orders is by account**, not owner (two app users share the custodian as owner, and the
+  custodian's takes use `Abort`). Splines keep v2's owner rule: maker accounts are never custodian-held.
 
 **Contracts** (`src/periphery/`):
 
@@ -160,9 +181,11 @@ that custodian work.
 | `OnchainBookLib.sol` | Internal helpers both contracts compile in (margin coverage, purge, peg, allowance, authorize) |
 
 Why not the library alone (constraint 3): with the FIFO book in `FifoBookLib` the book was still 39,299 bytes; the
-merged walk and one-batch settlement are the bulk. Split, the book is 23,485 bytes and the taker 22,860 (EIP-170:
-24,576); the book's initcode, which carries the taker's, is 47,301 (EIP-3860: 49,152). Both margins are thin: the
-next feature needs a cut first.
+merged walk and one-batch settlement are the bulk. Split, with `onAct`, the book is 24,352 bytes and the taker
+23,501 (EIP-170: 24,576); the book's initcode, which carries the taker's, is 48,809 (EIP-3860: 49,152). **224 and 343
+bytes to spare: the next feature needs a cut first**, and moving code between the two does not help the initcode,
+which holds both. One trap found on the way: a forwarder that returns by assembly from inside `nonReentrant` never
+releases the guard (every take after the first refused); `_forward` says where it may be used.
 
 **Semantics as built:**
 
@@ -175,9 +198,10 @@ next feature needs a cut first.
   expiry (an expired order is passed over and removed by the take that meets it; no recycling fee, not built).
 - `changeOrder`: a smaller size with the same expiry is cut in place and keeps priority; a larger size or a new expiry
   is a new id at the back, with every check a post makes. Price changes are cancel and post.
-- Self-trade: `Abort`; `DecrementTake` (cancels the crossing size from the take and leaves that account, spline or
-  resting, out for the rest of the take, so a re-planned round cannot cancel it twice); `CancelResting` (new: cancels
-  the taker owner's crossing resting order and goes on; against a spline it acts as DecrementTake).
+- Self-trade: against a resting order when it is the taker's own account; against a spline when the maker has the
+  taker's owner (v2). `Abort`; `DecrementTake` (cancels the crossing size from the take and leaves that account out
+  for the rest of the take, so a re-planned round cannot cancel it twice); `CancelResting` (new: cancels the taker's
+  own crossing resting order and goes on; against a spline it acts as DecrementTake).
 - Who may rest: an account under the market's engine (checked, as for makers), not in an auction, with the book's
   allowance, that is not a registered spline maker in the market (Phoenix's rule); an account with orders cannot
   register as a maker. `setOrderParams(market, minLots, maxOrders)`; `maxOrders` 0, the default, is off.
@@ -202,16 +226,17 @@ next feature needs a cut first.
 boundary) and `test/periphery/OnchainBookFifo.t.sol` (35: priority, order types, cancel and change, expiry,
 self-trade incl. DecrementTake across a re-plan, reduce-only, margin, purges incl. a re-allowed new owner, batch
 fallback, the read cap, quote equals take, reentry, the engine's direct-call guard). The 104 existing book tests pass
-unchanged. **Broken and restored, each red:** 17 mutations (equal-price priority, margin at post, expiry, new-owner
+unchanged, and `OnchainBookCustodian.t.sol` (6). The full suite, fork suites included (public RPC), passes: 1,865.
+**Broken and restored, each red:** 23 mutations: the custodian path's six (each action held to the signed account
+for cancel, change and place; the owner check, which only CancelAll depends on; self-trade by account; CancelAll's
+account), and 17 (equal-price priority, margin at post, expiry, new-owner
 binding, engine guard, bitmap off-by-one, no batch fallback, no purge, reduce-only at fill, allowance at fill,
 PostOnly, partial fill keeps place, account index, maker may rest, DecrementTake recount, read cap, poke on margin).
-`scripts/check-book-layout.sh` (CI and `verify.sh`) went red on a variable added to the taker. Not run: the fork
-suites (no `BASE_RPC_URL` here); `OnchainBookDeployFork`, `OnchainBookCngnDeployFork` and `OnchainBookKitFork` deploy
-this code through the deploy scripts and must pass before any deployment. Gas, unit stack: a take across 8 resting accounts and 2 splines,
+`scripts/check-book-layout.sh` (CI and `verify.sh`) went red on a variable added to the taker. The fork suites, including the three that deploy this code through the deploy scripts, pass in CI (`0547f61f`,
+`be069735`) and locally. Gas, unit stack: a take across 8 resting accounts and 2 splines,
 4,255,964.
 
-**Not done (each its own work):** a custodian that can post, cancel and change for app users (phase 1 for resting
-orders); the indexer (`OrderPosted`, `OrderChanged`, `OrderRemoved`, `OrderFilled`), depth from `level`/`nextLevel`
+**Not done (each its own work):** the indexer (`OrderPosted`, `OrderChanged`, `OrderRemoved`, `OrderFilled`), depth from `level`/`nextLevel`
 merged into `/book-depth`, the relay and the app (phase 3); fork tests on the live engine, an external audit, and a
 deployment for a new series (phase 4). `IOnchainBook` (the take kit) gains `CancelResting` only; the order functions
 are on `OnchainBook`.

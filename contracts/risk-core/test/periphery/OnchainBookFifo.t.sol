@@ -302,10 +302,10 @@ contract OnchainBookFifoTest is OnchainBookBase {
   // Self-trade //
   ////////////////
 
+  /// Self-trade on a resting order is by account: bob's resting order on the account he takes with.
   function testSelfTradeModes() public {
     uint price = ASK - 10 * TICK;
-    uint bobRest = _account(bob, 10_000e18);
-    uint id = _rest(bob, bobRest, false, 100, price);
+    uint id = _rest(bob, bobAcc, false, 100, price);
 
     vm.prank(bob);
     vm.expectRevert(OnchainBook.OB_SelfTrade.selector);
@@ -323,7 +323,17 @@ contract OnchainBookFifoTest is OnchainBookBase {
     (filled,) = _take(o);
     assertEq(filled, 150 * LOT);
     assertEq(_lots(id), 0);
-    assertEq(_pos(bobRest), 0);
+    assertEq(_pos(bobAcc), int(200 * LOT), "50 earlier, then 150, all from the splines");
+  }
+
+  /// Another account of the same owner is not a self-trade: two app users' accounts share one owner, the custodian.
+  function testAnotherAccountOfTheSameOwnerIsNotASelfTrade() public {
+    uint bobRest = _account(bob, 10_000e18);
+    _rest(bob, bobRest, false, 100, ASK - 10 * TICK);
+    (uint filled, uint avg) = _take(_order(true, 100, 2e18));
+    assertEq(filled, 100 * LOT);
+    assertEq(avg, ASK - 10 * TICK);
+    assertEq(_pos(bobRest), -int(100 * LOT));
   }
 
   /////////////////
@@ -455,8 +465,7 @@ contract OnchainBookFifoTest is OnchainBookBase {
   /// DecrementTake cancels a crossing own order's size once, even when the take re-plans after a failed settlement:
   /// erin's uncovered order fails, the take re-plans, and bob's own order is not counted against him a second time.
   function testDecrementTakeCountsOnceAcrossRounds() public {
-    uint bobRest = _account(bob, 10_000e18);
-    _rest(bob, bobRest, false, 100, ASK - 30 * TICK);
+    _rest(bob, bobAcc, false, 100, ASK - 30 * TICK);
     _rest(erin, erinAcc, false, 1000, ASK - 20 * TICK);
     vm.prank(erin);
     subAccounts.submitTransfer(
@@ -470,21 +479,21 @@ contract OnchainBookFifoTest is OnchainBookBase {
   }
 
   /// A level crowded with orders that cannot fill costs a bounded read: past MAX_ORDERS_VISITED the round stops.
+  /// Five of dave's accounts rest 64 one-lot asks each at the best level, then change hands: every order is passed
+  /// over. Past 256 reads the round stops before the splines and the take fills nothing; without the cap it would read
+  /// all 320 and fill from alice.
   function testOrdersVisitedAreCapped() public {
     book.setOrderParams(mkt, 1, 2000);
     uint price = ASK - 10 * TICK;
     for (uint i; i < 5; ++i) {
-      uint acc = _account(bob, 10_000e18);
+      uint acc = _account(dave, 10_000e18);
       for (uint j; j < 64; ++j) {
-        _rest(bob, acc, false, 1, price);
+        _rest(dave, acc, false, 1, price);
       }
+      vm.prank(dave);
+      subAccounts.transferFrom(dave, erin, acc);
     }
-    // bob's own 320 one-lot orders, across 5 accounts, head the best level. DecrementTake cancels one lot per account
-    // (5) and passes the rest; past 256 reads the round stops, before the splines, so the other 5 lots go unfilled.
-    // Without the cap the walk would read all 320 and fill those 5 from alice.
-    OnchainBook.TakeOrder memory o = _order(true, 10, 2e18);
-    o.selfTradeMode = OnchainBook.SelfTradeMode.DecrementTake;
-    (uint filled,) = _take(o);
+    (uint filled,) = _take(_order(true, 10, 2e18));
     assertEq(filled, 0, "stopped at the read cap");
   }
 
