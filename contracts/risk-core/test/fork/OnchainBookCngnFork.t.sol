@@ -13,6 +13,7 @@ import {IAsset} from "../../src/interfaces/IAsset.sol";
 import {IManager} from "../../src/interfaces/IManager.sol";
 import {IFutureAssetV3} from "../../src/interfaces/IFutureAssetV3.sol";
 import {OnchainBook, IOnchainBookManager} from "../../src/periphery/OnchainBook.sol";
+import {OnchainBookDeployer} from "../../src/periphery/OnchainBookDeployer.sol";
 
 /**
  * A market with no adapter, on the live cNGN-30NOV26 future (FutureAsset v2 under MarginEngine v2). cNGN's index is
@@ -55,7 +56,7 @@ contract OnchainBookCngnFork is Test {
     subAccounts = SubAccounts(address(ENGINE.subAccounts()));
     (index,) = FUTURE.indexFeed().getSpot();
 
-    book = new OnchainBook(subAccounts, IAsset(address(CASH)), FEE_ACCOUNT);
+    book = OnchainBookDeployer.deploy(subAccounts, IAsset(address(CASH)), FEE_ACCOUNT);
     mkt = book.createMarket(
       FUTURE, SUB_ID, IOnchainBookManager(address(ENGINE)), StreamsIndexAdapter(address(0)), TICK, LOT
     );

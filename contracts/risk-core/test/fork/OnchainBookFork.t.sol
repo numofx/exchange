@@ -14,6 +14,7 @@ import {IAsset} from "../../src/interfaces/IAsset.sol";
 import {IManager} from "../../src/interfaces/IManager.sol";
 import {IFutureAssetV3} from "../../src/interfaces/IFutureAssetV3.sol";
 import {OnchainBook, IOnchainBookManager} from "../../src/periphery/OnchainBook.sol";
+import {OnchainBookDeployer} from "../../src/periphery/OnchainBookDeployer.sol";
 import {OnchainBookRouter, IRouterCash} from "../../src/periphery/OnchainBookRouter.sol";
 import {ICashAsset} from "../../src/interfaces/ICashAsset.sol";
 
@@ -81,7 +82,7 @@ abstract contract OnchainBookForkBase is Test {
     takeMaxAge = uint32(POST_TIME - oldest);
     if (takeMaxAge == 0) takeMaxAge = 1;
 
-    book = new OnchainBook(subAccounts, IAsset(address(CASH)), FEE_ACCOUNT);
+    book = OnchainBookDeployer.deploy(subAccounts, IAsset(address(CASH)), FEE_ACCOUNT);
     mkt = book.createMarket(FUTURE, SUB_ID, IOnchainBookManager(address(ENGINE)), ADAPTER, TICK, LOT);
     book.setMarketParams(mkt, FEE_RATE, takeMaxAge, 1 hours, 10, true);
     bobAcc = _account(bob, 10_000e6);

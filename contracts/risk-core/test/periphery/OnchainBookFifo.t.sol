@@ -103,9 +103,10 @@ contract OnchainBookFifoTest is OnchainBookBase {
     (uint filled, uint avg) = _take(_order(true, 800, 2e18));
     assertEq(filled, 800 * LOT);
     assertEq(_pos(daveAcc), -int(300 * LOT));
-    assertEq(_pos(aliceAcc), -int(500 * LOT));
+    assertEq(_pos(aliceAcc), -int(250 * LOT), "the splines' level, shared pro-rata");
+    assertEq(_pos(carolAcc), -int(250 * LOT));
     assertEq(avg, (300 * (ASK - 50 * TICK) + 500 * ASK) / 800);
-    assertEq(_countLogs(OnchainBook.Fill.selector), 2, "one Fill per counterparty");
+    assertEq(_countLogs(OnchainBook.Fill.selector), 3, "one Fill per counterparty");
   }
 
   /// At an equal price the spline fills first (scope decision 3), then the resting order.
@@ -565,7 +566,7 @@ contract OnchainBookFifoTest is OnchainBookBase {
     assertEq(qFilled, filled);
     assertEq(qAvg, avg);
     assertEq(int(qFee), _cash(feeAcc));
-    assertEq(makerCount, 3, "dave, erin, alice");
+    assertEq(makerCount, 4, "dave, erin, and alice and carol sharing the splines' level");
   }
 
   //////////////

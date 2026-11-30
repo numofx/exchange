@@ -1,4 +1,9 @@
-# OnchainBook v3: spec (draft, not implemented)
+# OnchainBook v3: spec
+
+**Status (2026-11-30):** V3-1 (one batch) built with the resting-order book (`docs/onchain-fifo-book-scope.md`); **V3-3
+(limits) and V3-4 (pro-rata) built** as specified below, tests `test/periphery/OnchainBookSplineRules.t.sol` with the
+acceptance cases; V3-2 (`refresh`) not built. Not deployed, not audited. One departure: `setLimits` takes a fifth
+argument, `set`, so limits can be removed.
 
 Drafted 2026-11-17 from three sources: a comparison with Phoenix's spline model
 (docs.phoenix.trade, spline liquidity and matching engine) and the gas measured on 2026-11-17. Four changes, all

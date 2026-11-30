@@ -12,6 +12,7 @@ import {FutureAsset} from "../src/assets/FutureAsset.sol";
 import {MarginEngine} from "../src/risk-managers/MarginEngine.sol";
 import {StreamsIndexAdapter} from "../src/feeds/StreamsIndexAdapter.sol";
 import {OnchainBook, IOnchainBookManager} from "../src/periphery/OnchainBook.sol";
+import {OnchainBookDeployer} from "../src/periphery/OnchainBookDeployer.sol";
 import {OnchainBookRouter, IRouterCash} from "../src/periphery/OnchainBookRouter.sol";
 
 import {Utils} from "./utils.sol";
@@ -209,7 +210,7 @@ contract DeployOnchainBookCngn is Utils {
   // ---------------------------------------------------------------------------------------------
 
   function deploy(Params memory params) public returns (OnchainBook book) {
-    book = new OnchainBook(ISubAccounts(params.subAccounts), IAsset(params.cash), params.feeRecipient);
+    book = OnchainBookDeployer.deploy(ISubAccounts(params.subAccounts), IAsset(params.cash), params.feeRecipient);
     uint id = book.createMarket(
       IFutureAssetV3(params.future),
       params.subId,

@@ -9,6 +9,7 @@ import "openzeppelin/utils/math/Math.sol";
 import {FifoBookLib} from "./FifoBookLib.sol";
 import {OnchainBookLib} from "./OnchainBookLib.sol";
 import {OnchainBookTaker} from "./OnchainBookTaker.sol";
+import {OnchainBookOrders} from "./OnchainBookOrders.sol";
 import {ISubAccounts} from "../interfaces/ISubAccounts.sol";
 import {IAllowances} from "../interfaces/IAllowances.sol";
 import {IAsset} from "../interfaces/IAsset.sol";
@@ -70,7 +71,7 @@ interface IOnchainBookEngineParams {
  *
  *         Two contracts: this one, the deployed address, holds the admin, maker and order-management code and the
  *         views; `take`, `quote`, `placeOrder` and `changeOrder` run `OnchainBookTaker`'s code by DELEGATECALL in this
- *         contract's storage (EIP-170). The taker engine is created here, so the pair is fixed at deployment.
+ *         contract's storage (EIP-170). The taker engine is deployed first and fixed here at construction.
  */
 contract OnchainBook is Ownable2Step, ReentrancyGuard {
   using SafeCast for uint;
@@ -220,6 +221,14 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
     bytes managerData;
   }
 
+  /// @dev A maker's long and short limits in a market, in lots (V3-3). Kept outside `Spline` so `splines()` keeps v1's
+  ///      layout. `set` false: no limit.
+  struct Limits {
+    uint32 maxLongLots;
+    uint32 maxShortLots;
+    bool set;
+  }
+
   /// @dev An order to rest, as `_post` takes it and the taker engine returns it.
   struct Rest {
     uint marketId;
@@ -315,12 +324,15 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
 
     mapping(uint marketId => FifoBookLib.Book) _fifo;
     mapping(uint marketId => OrderParams) orderParams;
+    mapping(uint marketId => mapping(uint accountId => Limits)) limits;
   }
 
   ISubAccounts public immutable subAccounts;
   IAsset public immutable cash;
-  /// @notice The OnchainBookTaker this book runs its takes, quotes and order placing through
+  /// @notice The OnchainBookTaker this book runs its takes, quotes and order placing through (constructor)
   address public immutable taker;
+  /// @notice The OnchainBookOrders this book runs resting-order management through (constructor)
+  address public immutable orders;
 
   /// @dev The book's only stored variable (with Ownable2Step's and ReentrancyGuard's).
   State internal s;
@@ -359,6 +371,7 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
   event MakerSkipped(uint indexed marketId, uint indexed accountId, bytes reason);
   event MakerDeactivated(uint indexed marketId, uint indexed accountId, DeactivationReason reason);
 
+  event LimitsSet(uint indexed marketId, uint indexed accountId, uint32 maxLongLots, uint32 maxShortLots, bool set);
   event OrderParamsSet(uint indexed marketId, uint32 minLots, uint32 maxOrders);
   event OrderPosted(
     uint indexed marketId,
@@ -437,12 +450,27 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
     return s._splines[marketId][accountId].selfPriced;
   }
 
-  constructor(ISubAccounts subAccounts_, IAsset cash_, uint feeRecipient_) Ownable(msg.sender) {
+  /// @param taker_ the OnchainBookTaker this book runs its takes through, deployed first: created here, its code would
+  ///        count against this contract's initcode (EIP-3860). Fixed for good, like the linked FifoBookLib: verify both
+  ///        against the source, as the book. It must have been built for the same SubAccounts and cash.
+  /// @param orders_ the OnchainBookOrders it runs resting-order management through, built on the same taker
+  constructor(
+    ISubAccounts subAccounts_,
+    IAsset cash_,
+    uint feeRecipient_,
+    OnchainBookTaker taker_,
+    OnchainBookOrders orders_
+  ) Ownable(msg.sender) {
+    if (
+      taker_.subAccounts() != subAccounts_ || taker_.cash() != cash_ || orders_.subAccounts() != subAccounts_
+        || orders_.cash() != cash_ || orders_.taker() != taker_
+    ) revert OB_InvalidParams();
+    orders = address(orders_);
     subAccounts = subAccounts_;
     cash = cash_;
     s.feeRecipient = feeRecipient_;
     s.nextMarketId = 1;
-    taker = address(new OnchainBookTaker(subAccounts_, cash_));
+    taker = address(taker_);
   }
 
   ///////////
@@ -593,6 +621,22 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
     }
   }
 
+  /**
+   * @notice A maker's long and short limits in a market, in lots (V3-3, Phoenix's `max_position_size`): its splines
+   *         fill no further than `maxLongLots` long or `maxShortLots` short, counted from the position at the start of
+   *         each take. 0/0 only ever reduces; `set` false removes them. Splines only: resting orders are bounded by
+   *         their own size and by margin.
+   */
+  function setLimits(uint marketId, uint accountId, uint32 maxLongLots, uint32 maxShortLots, bool set)
+    external
+    nonReentrant
+  {
+    _market(marketId);
+    _authorize(accountId);
+    s.limits[marketId][accountId] = Limits(maxLongLots, maxShortLots, set);
+    emit LimitsSet(marketId, accountId, maxLongLots, maxShortLots, set);
+  }
+
   function cancelSpline(uint marketId, uint accountId) external nonReentrant {
     _authorize(accountId);
     s._splines[marketId][accountId].active = false;
@@ -667,189 +711,54 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
    * @notice Place an order for `q.accountId`: take what crosses (unless PostOnly), then rest the rest (Limit, PostOnly)
    *         or drop it (ImmediateOrCancel, FillOrKill). A reduce-only order is first clamped to the position. The
    *         caller must own the account or be its owner's operator. A PostOnly order reads the stored index and posts
-   *         no reports. Returns what filled and the resting order's id, 0 if nothing rests.
+   *         no reports. Returns what filled and the resting order's id, 0 if nothing rests. The take runs in
+   *         OnchainBookTaker, the post in OnchainBookOrders.
    */
   function placeOrder(PlaceOrder calldata, bytes calldata)
     external
     nonReentrant
     returns (uint filled, uint avgPrice, uint orderId)
   {
-    return _placed(_delegate(msg.data));
-  }
-
-  /// @dev The taker engine took what crosses and returned what is left to rest; post it here.
-  function _placed(bytes memory ret) internal returns (uint filled, uint avgPrice, uint orderId) {
-    Rest memory r;
-    (filled, avgPrice, r) = abi.decode(ret, (uint, uint, Rest));
-    if (r.lots > 0) orderId = _post(s.markets[r.marketId], r);
+    return abi.decode(
+      _delegateTo(orders, abi.encodeCall(OnchainBookOrders.post, (_delegate(msg.data)))), (uint, uint, uint)
+    );
   }
 
   /**
    * @notice Change an order's size or expiry. A smaller size with the same expiry is cut in place and keeps its
    *         priority; a larger size or a new expiry is a new order at the back of its level, with every check a post
-   *         makes. 0 cancels. Returns the order's id afterwards, 0 when cancelled.
+   *         makes. 0 cancels. Returns the order's id afterwards, 0 when cancelled. Runs in OnchainBookOrders.
    */
-  function changeOrder(uint marketId, uint orderId, uint amount, uint64 expiry)
-    external
-    nonReentrant
-    returns (uint newOrderId)
-  {
-    return _changeOrder(marketId, orderId, amount, expiry, 0);
+  function changeOrder(uint, uint, uint, uint64) external nonReentrant returns (uint newOrderId) {
+    return abi.decode(_delegateTo(orders, msg.data), (uint));
   }
 
-  /// @dev `onlyAccount` nonzero: the order must be that account's (onAct, where the caller owns many accounts).
-  function _changeOrder(uint marketId, uint orderId, uint amount, uint64 expiry, uint onlyAccount)
-    internal
-    returns (uint newOrderId)
-  {
-    uint32 id = orderId.toUint32();
-    FifoBookLib.Book storage b = s._fifo[marketId];
-    FifoBookLib.Order memory r = b.orders[id];
-    if (r.lots == 0 || (onlyAccount != 0 && r.accountId != onlyAccount)) revert OB_InvalidOrder();
-    address owner_ = _authorize(r.accountId);
-    Market memory m = _market(marketId);
-    uint lots = amount / m.lotSize;
-    if (lots == 0) {
-      emit OrderRemoved(marketId, id, r.accountId, OrderRemoval.Cancelled);
-      b.remove(id);
-      return 0;
-    }
-    if (lots <= r.lots && expiry == r.expiry) {
-      if (lots < r.lots) b.reduce(id, r.lots - lots);
-      newOrderId = id;
-    } else {
-      m = _openMarket(marketId);
-      b.remove(id);
-      newOrderId = _post(
-        m,
-        Rest(
-          marketId,
-          r.accountId,
-          owner_,
-          r.flags & FifoBookLib.FLAG_BID != 0,
-          r.tick,
-          lots,
-          expiry,
-          r.flags & FifoBookLib.FLAG_REDUCE_ONLY != 0
-        )
-      );
-      lots = b.orders[uint32(newOrderId)].lots;
-    }
-    emit OrderChanged(marketId, id, newOrderId, lots * m.lotSize, expiry);
+  /// @notice Runs in OnchainBookOrders.
+  function cancelOrder(uint, uint) external nonReentrant {
+    _delegateTo(orders, msg.data);
   }
 
-  function cancelOrder(uint marketId, uint orderId) external nonReentrant {
-    _cancelOrder(marketId, orderId, 0);
-  }
-
-  function _cancelOrder(uint marketId, uint orderId, uint onlyAccount) internal {
-    uint32 id = orderId.toUint32();
-    FifoBookLib.Book storage b = s._fifo[marketId];
-    FifoBookLib.Order storage r = b.orders[id];
-    uint accountId = r.accountId;
-    if (r.lots == 0 || (onlyAccount != 0 && accountId != onlyAccount)) revert OB_InvalidOrder();
-    _authorize(accountId);
-    emit OrderRemoved(marketId, id, accountId, OrderRemoval.Cancelled);
-    b.remove(id);
-  }
-
-  function cancelAllOrders(uint marketId, uint accountId) external nonReentrant {
-    _authorize(accountId);
-    s.purge(marketId, accountId, OrderRemoval.Cancelled);
+  /// @notice Runs in OnchainBookOrders.
+  function cancelAllOrders(uint, uint) external nonReentrant {
+    _delegateTo(orders, msg.data);
   }
 
   /**
    * @notice BookCustodian's module entry (`IBookCustodianModule.onAct`): the custodian, as owner of `accountId`, calls
    *         this from `act` after the wallet (or its trading key) signed `data` and the grants for this book. `data` is
-   *         `abi.encode(CustodianAction, bytes)`: Place `(PlaceOrder)` (any type: ImmediateOrCancel is a take that
-   *         leaves a resting order's persisted grant intact, where `BookCustodian.take` would zero it), Cancel
-   *         `(marketId, orderId)`, Change `(marketId, orderId, amount, expiry)`, CancelAll `(marketId)`.
-   *
-   *         The caller must own the account, as for every order function. And because a custodian owns many, every
-   *         action is held to `accountId`, the one the wallet signed for: a place for another account, or a cancel or
-   *         change of another account's order, reverts. A resting order fills later only while the custodian keeps
-   *         this book's grant on the account (`act` with `persist`); `clearGrants` or `exit` takes that away, and the
-   *         next take that reaches the orders purges them.
+   *         `abi.encode(CustodianAction, bytes)`: Place `(PlaceOrder)`, Cancel `(marketId, orderId)`, Change
+   *         `(marketId, orderId, amount, expiry)`, CancelAll `(marketId)`. The caller must own the account, and every
+   *         action is held to `accountId`, the one the wallet signed for. Runs in OnchainBookOrders.
    */
-  function onAct(uint accountId, address, address, bytes calldata data) external nonReentrant {
-    _authorize(accountId);
-    (CustodianAction action, bytes memory args) = abi.decode(data, (CustodianAction, bytes));
-    if (action == CustodianAction.Place) {
-      _placed(_delegate(abi.encodeCall(OnchainBookTaker.placeOrderFor, (accountId, args))));
-    } else if (action == CustodianAction.Cancel) {
-      (uint marketId, uint orderId) = abi.decode(args, (uint, uint));
-      _cancelOrder(marketId, orderId, accountId);
-    } else if (action == CustodianAction.Change) {
-      (uint marketId, uint orderId, uint amount, uint64 expiry) = abi.decode(args, (uint, uint, uint, uint64));
-      _changeOrder(marketId, orderId, amount, expiry, accountId);
-    } else {
-      s.purge(abi.decode(args, (uint)), accountId, OrderRemoval.Cancelled);
-    }
+  function onAct(uint, address, address, bytes calldata) external nonReentrant {
+    _delegateTo(orders, msg.data);
   }
 
   /// @notice Anyone may purge an account's resting orders once they cannot fill: the account changed hands since it
   ///         posted, is in an auction, has withdrawn the book's allowance, or no longer holds the initial margin its
-  ///         orders need (`OnchainBookLib.ordersCovered`). Returns whether it purged.
-  function pokeOrders(uint marketId, uint accountId) external nonReentrant returns (bool) {
-    if (!s.hasOrders(marketId, accountId)) return false;
-    Market memory m = _market(marketId);
-    FifoBookLib.Account storage a = s._fifo[marketId].accounts[accountId];
-    if (
-      subAccounts.ownerOf(accountId) == a.owner && !m.engine.liquidation().isAuctionLive(accountId)
-        && (a.bids.length == 0 || _allowanceCovers(accountId, m.future, m.subId, true, m.lotSize))
-        && (a.asks.length == 0 || _allowanceCovers(accountId, m.future, m.subId, false, m.lotSize))
-        && s.ordersCovered(m, marketId, accountId)
-    ) return false;
-    s.purge(marketId, accountId, OrderRemoval.Purged);
-    return true;
-  }
-
-  /// @dev Rest an order, with every check a resting order needs: the market takes them, the account is one a fill may
-  ///      call (the market's engine, not in an auction, not a spline maker here), the book may move its position, and
-  ///      it holds the initial margin for all of its resting orders.
-  function _post(Market memory m, Rest memory q) internal returns (uint id) {
-    OrderParams memory op = s.orderParams[q.marketId];
-    FifoBookLib.Book storage b = s._fifo[q.marketId];
-    if (op.maxOrders == 0) revert OB_OrdersDisabled();
-    if (b.live >= op.maxOrders) revert OB_TooManyOrders();
-    if (q.expiry != 0 && q.expiry <= block.timestamp) revert OB_Expired();
-    if (q.reduceOnly) {
-      uint room = _reducible(m, q.accountId, q.isBid);
-      if (room == 0) revert OB_NotReducing();
-      if (q.lots > room) q.lots = room;
-    }
-    if (q.lots < op.minLots) revert OB_InvalidOrder();
-    if (s.isRegistered[q.marketId][q.accountId]) revert OB_MakerAccount();
-    // Every fill calls into the account's manager: only the market's engine, never one the poster chose (as makers)
-    if (address(subAccounts.manager(q.accountId)) != address(m.engine)) revert OB_WrongManager();
-    if (m.engine.liquidation().isAuctionLive(q.accountId)) revert OB_AuctionLive();
-    if (!_allowanceCovers(q.accountId, m.future, m.subId, q.isBid, q.lots * m.lotSize)) {
-      revert OB_TakerAllowanceTooLow();
-    }
-
-    FifoBookLib.Account storage a = b.accounts[q.accountId];
-    if (a.owner != q.owner) {
-      // A previous owner's orders can never fill: clear them before the new owner's
-      s.purge(q.marketId, q.accountId, OrderRemoval.Purged);
-      a.owner = q.owner;
-    }
-    id = b.insert(q.accountId, q.isBid, q.tick, q.lots, q.expiry, q.reduceOnly);
-    if (!s.ordersCovered(m, q.marketId, q.accountId)) revert OB_InsufficientMargin();
-    emit OrderPosted(
-      q.marketId, id, q.accountId, q.isBid, q.tick * m.tickSize, q.lots * m.lotSize, q.expiry, q.reduceOnly
-    );
-  }
-
-  /// @dev Lots of the account's position a fill in this direction would reduce.
-  function _reducible(Market memory m, uint accountId, bool buys) internal view returns (uint) {
-    return s.reducible(subAccounts, m, accountId, buys);
-  }
-
-  /// @dev The market, refusing it once it is off or past its last trade time, as a take does.
-  function _openMarket(uint marketId) internal view returns (Market memory m) {
-    m = _market(marketId);
-    if (!m.enabled) revert OB_MarketDisabled();
-    if (block.timestamp >= m.lastTradeTime) revert OB_TradingClosed();
+  ///         orders need. Returns whether it purged. Runs in OnchainBookOrders.
+  function pokeOrders(uint, uint) external nonReentrant returns (bool) {
+    return abi.decode(_delegateTo(orders, msg.data), (bool));
   }
 
   /////////////
@@ -895,8 +804,12 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
   }
 
   function _delegate(bytes memory data) internal returns (bytes memory ret) {
+    return _delegateTo(taker, data);
+  }
+
+  function _delegateTo(address engine, bytes memory data) internal returns (bytes memory ret) {
     bool ok;
-    (ok, ret) = taker.delegatecall(data);
+    (ok, ret) = engine.delegatecall(data);
     if (!ok) _bubble(ret);
   }
 
@@ -983,6 +896,10 @@ contract OnchainBook is Ownable2Step, ReentrancyGuard {
   function orderParams(uint marketId) external view returns (uint32 minLots, uint32 maxOrders) {
     OrderParams storage p = s.orderParams[marketId];
     return (p.minLots, p.maxOrders);
+  }
+
+  function limits(uint marketId, uint accountId) external view returns (Limits memory) {
+    return s.limits[marketId][accountId];
   }
 
   function makers(uint marketId) external view returns (uint[] memory) {

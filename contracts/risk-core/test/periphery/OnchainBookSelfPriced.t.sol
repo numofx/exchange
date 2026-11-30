@@ -71,18 +71,19 @@ contract OnchainBookSelfPricedTest is OnchainBookBase {
   }
 
   /// At equal prices registration order decides, whatever the mode: alice registered first.
-  function testAtEqualPricesRegistrationOrderDecidesAcrossModes() public {
+  /// Pegged and self-priced splines at one price share it pro-rata (V3-4), whichever is which.
+  function testAtEqualPricesMakersShareAcrossModes() public {
     _self(carol, carolAcc, 1_100_000, 2, CAP); // carol self-priced at the index, alice pegged at offset 0: same ask
     (uint filled,) = _take(_order(true, 500, 2e18));
     assertEq(filled, 500 * LOT);
-    assertEq(_pos(aliceAcc), -int(500 * LOT), "alice (pegged, registered first) fills");
-    assertEq(_pos(carolAcc), 0);
+    assertEq(_pos(aliceAcc), -int(250 * LOT), "alice (pegged) and carol (self-priced) share it");
+    assertEq(_pos(carolAcc), -int(250 * LOT));
 
-    _self(alice, aliceAcc, 1_100_000, 2, CAP); // now alice self-priced, carol self-priced: still alice
-    _update(carol, carolAcc, 0, 3); // and carol pegged
+    _self(alice, aliceAcc, 1_100_000, 2, CAP); // now alice self-priced, carol pegged
+    _update(carol, carolAcc, 0, 3);
     (filled,) = _take(_order(true, 500, 2e18));
-    assertEq(_pos(aliceAcc), -int(1000 * LOT), "alice (self-priced, registered first) fills");
-    assertEq(_pos(carolAcc), 0);
+    assertEq(_pos(aliceAcc), -int(500 * LOT), "still half each");
+    assertEq(_pos(carolAcc), -int(500 * LOT));
   }
 
   ///////////////

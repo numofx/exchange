@@ -18,6 +18,7 @@ import {IForwardFeed} from "../../src/interfaces/IForwardFeed.sol";
 import {StreamsIndexAdapter} from "../../src/feeds/StreamsIndexAdapter.sol";
 import {EurcIndexFeed} from "../../src/feeds/EurcIndexFeed.sol";
 import {OnchainBook, IOnchainBookManager} from "../../src/periphery/OnchainBook.sol";
+import {OnchainBookDeployer} from "../../src/periphery/OnchainBookDeployer.sol";
 
 import "../shared/mocks/MockERC20.sol";
 import "../shared/mocks/MockFeeds.sol";
@@ -185,7 +186,7 @@ abstract contract OnchainBookBase is Test {
     forwardFeed.setForwardPrice(expiry, PRICE, 1e18);
 
     feeAcc = subAccounts.createAccount(address(this), engine);
-    book = new OnchainBook(subAccounts, IAsset(address(cash)), feeAcc);
+    book = OnchainBookDeployer.deploy(subAccounts, IAsset(address(cash)), feeAcc);
     mkt = book.createMarket(future, subId, IOnchainBookManager(address(engine)), adapter, TICK, LOT);
     book.setMarketParams(mkt, FEE_RATE, 1, 1 hours, 8, true);
 
@@ -336,8 +337,9 @@ contract OnchainBookTest is OnchainBookBase {
     assertEq(filled, 500 * LOT);
     assertEq(avg, ask);
     assertEq(_pos(bobAcc), int(500 * LOT));
-    assertEq(_pos(aliceAcc), -int(500 * LOT), "alice registered first: she fills at an equal price");
-    assertEq(_pos(carolAcc), 0);
+    // v3: makers at one price share it pro-rata (V3-4); v2 gave it all to the one registered first
+    assertEq(_pos(aliceAcc), -int(250 * LOT), "alice and carol quote the same ask with 1,000 lots each: half each");
+    assertEq(_pos(carolAcc), -int(250 * LOT));
     assertEq(_cash(feeAcc), int(_fee(500, ask)));
   }
 
@@ -346,12 +348,14 @@ contract OnchainBookTest is OnchainBookBase {
     assertEq(filled, 500 * LOT);
     assertEq(avg, PRICE - HALF_SPREAD * TICK);
     assertEq(_pos(bobAcc), -int(500 * LOT));
-    assertEq(_pos(aliceAcc), int(500 * LOT));
+    assertEq(_pos(aliceAcc), int(250 * LOT), "pro-rata with carol at the same bid");
+    assertEq(_pos(carolAcc), int(250 * LOT));
   }
 
   /// B5: identical balance changes to TradeModule for the same fill: the position with the price in assetData and no
   ///     quote leg, and the taker fee in cash.
   function testSameBalanceChangesAsTradeModule() public {
+    book.removeMaker(mkt, carolAcc); // one maker, so the whole fill is alice's, as the TradeModule batch below
     uint ask = PRICE + HALF_SPREAD * TICK;
     uint snap = vm.snapshotState();
     _take(_order(true, 700, 2e18));
@@ -413,11 +417,21 @@ contract OnchainBookTest is OnchainBookBase {
     assertEq(filled, 2000 * LOT, "both makers' first regions, nothing from the second at +50 ticks");
   }
 
+  /// One price level counts once, however many makers share it (V3-4): alice's and carol's 1,000 lots each at the best
+  /// ask are one level.
   function testStopsAtMaxLevels() public {
     OnchainBook.TakeOrder memory o = _order(true, 5000, 2e18);
     o.maxLevels = 1;
+    uint snap = vm.snapshotState();
     (uint filled,) = _take(o);
-    assertEq(filled, 1000 * LOT);
+    assertEq(filled, 2000 * LOT);
+    // Two levels reach the second shared price (2,000 each at +50 ticks): 2,000 + 1,000 of a 3,000 take. Counted per
+    // maker, the first level alone would use both.
+    vm.revertToState(snap);
+    o.amount = 3000 * LOT;
+    o.maxLevels = 2;
+    (filled,) = _take(o);
+    assertEq(filled, 3000 * LOT);
   }
 
   function testStopsAtTheIndexBand() public {

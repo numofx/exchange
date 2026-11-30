@@ -176,16 +176,21 @@ posts) is the relay's, phase 3.
 | | |
 |---|---|
 | `FifoBookLib.sol` | Linked library (DELEGATECALL), storage in the book. Per side a three-level bitmap over 2^24 ticks; per level a doubly linked FIFO list; one 240-bit slot per order (account, lots, tick, expiry, links, account-list index, flags); per account its order ids per side, at most 64 a side, removal O(1) by swap-and-pop. Order ids are a monotonic uint32 per market, not reused slots |
-| `OnchainBook.sol` | The deployed address and the only type callers use. Declares every type, event and error, all storage as one `State` struct, and the admin, maker, order-management (`cancelOrder`, `cancelAllOrders`, `changeOrder`, `pokeOrders`, `setOrderParams`) and view code. `take`, `quote` and `placeOrder` run the taker engine by DELEGATECALL. Same constructor, same functions and events as v2: deploy scripts, tests and the book-maker's calls are unchanged |
-| `OnchainBookTaker.sol` | The walk, settlement, take, quote and order placing. Created by the book's constructor, so the pair is fixed; refuses a direct call. Declares the book's layout (same bases, then `OnchainBook.State`) and nothing else: `scripts/check-book-layout.sh` compares the compiled layouts, in CI and `verify.sh` |
-| `OnchainBookLib.sol` | Internal helpers both contracts compile in (margin coverage, purge, peg, allowance, authorize) |
+| `OnchainBook.sol` | The deployed address and the only type callers use. Declares every type, event and error, all storage as one `State` struct, the admin and maker code (`setLimits` included) and the views. `take`, `quote` and `placeOrder` run the taker engine, and `placeOrder`'s post, `cancelOrder`, `cancelAllOrders`, `changeOrder`, `onAct` and `pokeOrders` the order engine, by DELEGATECALL, behind forwarders with v2's signatures. Constructor `(subAccounts, cash, feeRecipient, taker, orders)`: it checks both engines were built for the same SubAccounts and cash, and the order engine on that taker |
+| `OnchainBookTaker.sol` | The walk (pro-rata spline levels, limits, resting levels), settlement, take, quote and order placing. Refuses a direct call |
+| `OnchainBookOrders.sol` | Resting-order management: post, cancel, change, `onAct`, `pokeOrders`. Refuses a direct call; reaches the taker for `onAct`'s Place |
+| `OnchainBookEngineLayout.sol` | The book's bases' three slots without their code: the engines lay out `OnchainBook.State` where the book does and carry no owner functions. `scripts/check-book-layout.sh` compares all three contracts' compiled layouts, in CI and `verify.sh` |
+| `OnchainBookDeployer.sol` | Internal: taker, then orders on it, then the book on both. The deploy scripts and tests use it, so every book is wired the same way |
+| `OnchainBookLib.sol` | Internal helpers the contracts compile in (margin coverage, purge, peg, allowance, authorize, reducible) |
 
 Why not the library alone (constraint 3): with the FIFO book in `FifoBookLib` the book was still 39,299 bytes; the
-merged walk and one-batch settlement are the bulk. Split, with `onAct`, the book is 24,352 bytes and the taker
-23,501 (EIP-170: 24,576); the book's initcode, which carries the taker's, is 48,809 (EIP-3860: 49,152). **224 and 343
-bytes to spare: the next feature needs a cut first**, and moving code between the two does not help the initcode,
-which holds both. One trap found on the way: a forwarder that returns by assembly from inside `nonReentrant` never
-releases the guard (every take after the first refused); `_forward` says where it may be used.
+merged walk and one-batch settlement are the bulk. The first split created the taker in the book's constructor,
+which put its code in the book's initcode (EIP-3860: 49,152) and left 343 bytes there. With V3-3 and V3-4 the engines
+are deployed first and passed in (the trust model of the linked `FifoBookLib`: verify each deployed engine against
+the source), and order management is its own engine. Sizes (EIP-170: 24,576): the book 17,783, the order engine
+11,388, the taker 24,025, **the taker with ~550 bytes to spare**: the walk is the next thing to cut if it grows. One
+trap found on the way: a forwarder that returns by assembly from inside `nonReentrant` never releases the guard
+(every take after the first refused); `_forward` says where it may be used.
 
 **Semantics as built:**
 
@@ -215,6 +220,13 @@ releases the guard (every take after the first refused); `_forward` says where i
 - **Settlement.** One `submitTransfers` for the whole round: every counterparty's position leg and one fee leg. If it
   reverts, one batch per counterparty with skip-and-re-plan, as before; out of gas still reverts the take. Spline
   takes change too: two makers now settle in one batch.
+- **Splines at one price share pro-rata** (V3-4, `docs/onchain-book-v3-spec.md`): floor of each maker's lots x fill
+  / the level's lots, the remainder one lot each in registration order; one shared level counts once against
+  `maxLevels`. A maker of the taker's owner at the price: `Abort` reverts, otherwise its lots there leave the take
+  and the others share the rest.
+- **Makers' long and short limits** (V3-3, Phoenix's `max_position_size`): `setLimits(market, account, maxLong,
+  maxShort, set)` by the account's owner; from the position at the start of the take; 0/0 only reduces; unset, none.
+  Splines only.
 - Caps per take: 8 resting counterparties (with at most 8 makers, 16 in all), 64 orders filled, 64 dropped and 256
   read (filled or passed over) per round, 16 resting failures. Reaching any cap ends the walk there (a later order
   never fills before an earlier one).

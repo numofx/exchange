@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.18;
 
-import "openzeppelin/access/Ownable2Step.sol";
-import "openzeppelin/utils/ReentrancyGuard.sol";
 import "openzeppelin/utils/math/SafeCast.sol";
 
 import {FifoBookLib} from "./FifoBookLib.sol";
 import {OnchainBook} from "./OnchainBook.sol";
 import {OnchainBookLib} from "./OnchainBookLib.sol";
+import {OnchainBookEngineLayout} from "./OnchainBookEngineLayout.sol";
 import {ISubAccounts} from "../interfaces/ISubAccounts.sol";
 import {IAsset} from "../interfaces/IAsset.sol";
 
@@ -17,10 +16,10 @@ import {IAsset} from "../interfaces/IAsset.sol";
  *         DELEGATECALL, in the book's storage, under the book's reentrancy guard: the two together exceed EIP-170.
  *         Every external function here refuses a direct call. Docs are on the book's functions of the same name.
  *
- * @dev Storage: the same bases as OnchainBook in the same order, then `OnchainBook.State`, and nothing else, so every
- *      slot is the book's (test: OnchainBookFifo.t.sol's layout check). Never add a variable here.
+ * @dev Storage: OnchainBookEngineLayout (the book's bases' three slots), then `OnchainBook.State`, and nothing else, so
+ *      every slot is the book's (scripts/check-book-layout.sh). Never add a variable here.
  */
-contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
+contract OnchainBookTaker is OnchainBookEngineLayout {
   using SafeCast for uint;
   using SafeCast for int;
   using FifoBookLib for FifoBookLib.Book;
@@ -108,7 +107,7 @@ contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
 
   OnchainBook.State internal s;
 
-  constructor(ISubAccounts subAccounts_, IAsset cash_) Ownable(msg.sender) {
+  constructor(ISubAccounts subAccounts_, IAsset cash_) {
     subAccounts = subAccounts_;
     cash = cash_;
     self = address(this);
@@ -579,23 +578,66 @@ contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
         continue;
       }
 
-      MakerState memory mk = makers[best];
-      uint lots = mk.regionLotsLeft < p.remainingLots ? mk.regionLotsLeft : p.remainingLots;
-      p.remainingLots -= lots;
+      _fillSplineLevel(o, takerOwner, p, makers, priceTicks);
+    }
+  }
+
+  /**
+   * @dev One spline price level, shared pro-rata (V3-4, Phoenix's split at a spline price): every maker quoting the
+   *      price gets floor(its lots x fill / the level's lots), and the lots left over go one each in registration
+   *      order. The level counts once against maxLevels, however many makers share it.
+   *
+   *      A maker of the taker's owner at the price: Abort reverts; otherwise (DecrementTake, and CancelResting, which
+   *      cancels only resting orders) its lots there are cancelled from the take, it is out for the whole take, the
+   *      level counts, and the walk comes back to the price for the others.
+   */
+  function _fillSplineLevel(
+    OnchainBook.TakeOrder memory o,
+    address takerOwner,
+    Pass memory p,
+    MakerState[] memory makers,
+    int priceTicks
+  ) internal view {
+    uint total;
+    for (uint i; i < makers.length; ++i) {
+      MakerState memory mk = makers[i];
+      if (mk.done || _levelTicks(mk, o.isBuy) != priceTicks) continue;
       if (mk.owner == takerOwner) {
         if (o.selfTradeMode == OnchainBook.SelfTradeMode.Abort) revert OnchainBook.OB_SelfTrade();
-        // DecrementTake (and CancelResting, which cancels only resting orders): the crossing level is cancelled from
-        // the take, and the maker is out for the whole take.
+        p.remainingLots -= mk.regionLotsLeft < p.remainingLots ? mk.regionLotsLeft : p.remainingLots;
         mk.done = true;
-        p.excluded[best] = true;
+        p.excluded[i] = true;
         --p.levelsLeft;
-        continue;
+        return;
       }
-      mk.filledLots += lots;
-      mk.notionalTicks += lots * uint(priceTicks);
-      _advance(mk, lots);
-      --p.levelsLeft;
+      total += mk.regionLotsLeft;
     }
+    uint fill = total < p.remainingLots ? total : p.remainingLots;
+    uint[] memory alloc = new uint[](makers.length);
+    uint given;
+    for (uint i; i < makers.length; ++i) {
+      MakerState memory mk = makers[i];
+      if (mk.done || _levelTicks(mk, o.isBuy) != priceTicks) continue;
+      alloc[i] = mk.regionLotsLeft * fill / total;
+      given += alloc[i];
+    }
+    // Each share was rounded down by less than a lot, so the leftover is under the makers' count: one pass gives it.
+    // A share below a maker's lots (fill < total) can always take one more.
+    for (uint i; i < makers.length && given < fill; ++i) {
+      MakerState memory mk = makers[i];
+      if (mk.done || _levelTicks(mk, o.isBuy) != priceTicks || alloc[i] == mk.regionLotsLeft) continue;
+      ++alloc[i];
+      ++given;
+    }
+    for (uint i; i < makers.length; ++i) {
+      if (alloc[i] == 0) continue;
+      MakerState memory mk = makers[i];
+      mk.filledLots += alloc[i];
+      mk.notionalTicks += alloc[i] * uint(priceTicks);
+      _advance(mk, alloc[i]);
+    }
+    p.remainingLots -= fill;
+    --p.levelsLeft;
   }
 
   /// @dev The next resting level after `tick`, worse for the taker.
@@ -788,10 +830,23 @@ contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
       mk.curveLotsLeft += lots - consumed;
       consumed = 0;
     }
+    _limit(mk, s.limits[marketId][accountId], isBid, posLots);
   }
 
-  /// @dev The maker with the best current level; ties go to registration order. Levels at a non-positive price are
-  ///      not quoted.
+  /// @dev Long and short limits (V3-3, Phoenix's max_position_size): a bid may buy up to maxLong less the position,
+  ///      an ask sell up to maxShort plus it, from the position at the start of the take (with quote's pending lots).
+  ///      0/0 is reduce-only; unset, no limit.
+  function _limit(MakerState memory mk, OnchainBook.Limits memory lim, bool isBid, int posLots) internal pure {
+    if (!lim.set) return;
+    int room = isBid ? int(uint(lim.maxLongLots)) - posLots : int(uint(lim.maxShortLots)) + posLots;
+    uint cap = room > 0 ? uint(room) : 0;
+    if (mk.curveLotsLeft > cap) mk.curveLotsLeft = cap;
+    if (mk.regionLotsLeft > cap) mk.regionLotsLeft = cap;
+    if (cap == 0) mk.done = true;
+  }
+
+  /// @dev The maker with the best current level (a tie goes to registration order; `_fillSplineLevel` then shares the
+  ///      level among every maker at that price). Levels at a non-positive price are not quoted.
   function _best(MakerState[] memory makers, bool isBuy) internal view returns (uint best, int bestTicks) {
     best = type(uint).max;
     for (uint i; i < makers.length; ++i) {
@@ -820,7 +875,9 @@ contract OnchainBookTaker is Ownable2Step, ReentrancyGuard {
       return;
     }
     mk.region += 1;
-    mk.regionLotsLeft = s._curves[mk.owner][mk.curveId][mk.region].lots;
+    // never past the curve's lots left, which a position limit may have cut (V3-3)
+    uint next = s._curves[mk.owner][mk.curveId][mk.region].lots;
+    mk.regionLotsLeft = next < mk.curveLotsLeft ? next : mk.curveLotsLeft;
   }
 
   /// @dev The position leg of one counterparty's fills: the future, with its average price in `assetData`, as
