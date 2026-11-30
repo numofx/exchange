@@ -327,6 +327,23 @@ Config, per book, each address with its deploy block (required with it):
 
 Either, both or neither may be set; neither indexes nothing. The same address under both names is refused.
 
+### Reading resting orders
+
+- **`GET /book-orders?subaccount_id=`** `[&symbol= | &asset_address=&sub_id=][&status=open|closed|all][&limit=1..500]`:
+  an account's orders on the indexed books, newest first; `open` by default. Each carries its book, `market_id` and
+  `order_id` (the key: ids are per book market), the series' `market` symbol, side, price, `size` and `remaining` in
+  order units (as `/trades`), `remaining_contracts`, `reduce_only`, `expires_at` (null: none), `status`,
+  `replaced_by`, `posted_at`, `closed_at`. Public, unlike `/orders`: the book's events are readable by anyone on chain.
+  The app finds a wallet's accounts with `/custodian/accounts`. An open order past its own expiry stays listed as
+  open (the book removes it only when a take reaches it); `expires_at` says so. 404 when no book is indexed.
+- **`GET /book-depth`** gains `resting`: the series' open, unexpired resting orders on its book as price levels
+  (`price`, `contracts`, `orders`), up to 20 each side, bids highest first, asks lowest. The ladder beside it already
+  counts them (the book's `quote()` walks splines and resting orders together); `resting` shows them level by level.
+  Absent for a book not indexed for orders (books before v3 have none). The book can show crossed: a resting order may
+  sit across a spline's quote, which nothing matches against it.
+
+Both read the indexer, so they trail the chain by its confirmation depth (about 20 blocks); the ladder is read live.
+
 ## Configuration
 
 Copy `.env.example` into your own environment and set the required values.

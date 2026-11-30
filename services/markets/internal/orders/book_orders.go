@@ -283,19 +283,40 @@ func scaleLike(wei *big.Int, refWei, refUnits string) (string, error) {
 	return "", fmt.Errorf("%s has no exact decimal", r)
 }
 
-// OpenBookOrders are an account's resting orders on a book, newest first; empty account: every open order.
-func (r *Repository) OpenBookOrders(ctx context.Context, book, subaccountID string) ([]BookOrder, error) {
+// BookOrderFilter selects book orders. Books is required (the indexed books, lower case); the rest narrow it.
+type BookOrderFilter struct {
+	Books        []string
+	SubaccountID string
+	// AssetAddress and SubID: one series; both or neither
+	AssetAddress string
+	SubID        string
+	// "open", "closed" (every other status) or "all"
+	Status string
+	Limit  int
+}
+
+// ListBookOrders are book orders, newest first. An open order past its own expiry is still listed as open: the book
+// removes it only when a take reaches it, and `ExpiresAt` says so.
+func (r *Repository) ListBookOrders(ctx context.Context, f BookOrderFilter) ([]BookOrder, error) {
+	books := make([]string, 0, len(f.Books))
+	for _, b := range f.Books {
+		books = append(books, strings.ToLower(strings.TrimSpace(b)))
+	}
 	rows, err := r.pool.Query(ctx, `
 select book_address, market_id::text, order_id::text, asset_address, sub_id::text, subaccount_id::text, side, price,
        size, remaining, remaining_wei::text, expires_at, reduce_only, status, replaced_by::text, posted_at, closed_at
 from book_orders
-where book_address = $1 and status = 'open' and ($2 = '' or subaccount_id = nullif($2, '')::numeric)
-order by posted_block desc, order_id desc`, strings.ToLower(strings.TrimSpace(book)), subaccountID)
+where book_address = any($1)
+  and ($2 = '' or subaccount_id = nullif($2, '')::numeric)
+  and ($3 = '' or (asset_address = $3 and sub_id = nullif($4, '')::numeric))
+  and ($5 = 'all' or ($5 = 'open') = (status = 'open'))
+order by posted_at desc, order_id desc
+limit $6`, books, f.SubaccountID, strings.ToLower(f.AssetAddress), f.SubID, f.Status, f.Limit)
 	if err != nil {
 		return nil, mapPGError(err)
 	}
 	defer rows.Close()
-	var out []BookOrder
+	out := []BookOrder{}
 	for rows.Next() {
 		var o BookOrder
 		if err := rows.Scan(&o.BookAddress, &o.MarketID, &o.OrderID, &o.AssetAddress, &o.SubID, &o.SubaccountID, &o.Side,
@@ -304,6 +325,44 @@ order by posted_block desc, order_id desc`, strings.ToLower(strings.TrimSpace(bo
 			return nil, mapPGError(err)
 		}
 		out = append(out, o)
+	}
+	return out, mapPGError(rows.Err())
+}
+
+// RestingLevel is the open orders of one series on one book at one price, summed.
+type RestingLevel struct {
+	Side         Side
+	Price        string
+	RemainingWei string
+	Orders       int
+}
+
+// RestingLevels are a series' open orders on a book grouped by price, best first, at most perSide each side: bids
+// highest first, asks lowest. Orders past their own expiry at `now` are left out (no take can fill them).
+func (r *Repository) RestingLevels(ctx context.Context, book, assetAddress, subID string, now time.Time,
+	perSide int) ([]RestingLevel, error) {
+	rows, err := r.pool.Query(ctx, `
+with levels as (
+  select side, price, sum(remaining_wei) as remaining_wei, count(*) as orders,
+         row_number() over (partition by side order by case when side = 'buy' then -price::numeric else price::numeric end) as rank
+  from book_orders
+  where book_address = $1 and asset_address = $2 and sub_id = $3::numeric and status = 'open'
+    and (expires_at is null or expires_at >= $4)
+  group by side, price
+)
+select side, price, remaining_wei::text, orders from levels where rank <= $5 order by side, rank`,
+		strings.ToLower(strings.TrimSpace(book)), strings.ToLower(assetAddress), subID, now, perSide)
+	if err != nil {
+		return nil, mapPGError(err)
+	}
+	defer rows.Close()
+	out := []RestingLevel{}
+	for rows.Next() {
+		var l RestingLevel
+		if err := rows.Scan(&l.Side, &l.Price, &l.RemainingWei, &l.Orders); err != nil {
+			return nil, mapPGError(err)
+		}
+		out = append(out, l)
 	}
 	return out, mapPGError(rows.Err())
 }

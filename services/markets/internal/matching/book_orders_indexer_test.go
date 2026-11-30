@@ -248,7 +248,8 @@ replaced_by::text, expires_at, reduce_only from book_orders where book_address =
 	if r := read(4); r.status != "filled" || r.remaining != "0" || r.remainingWei != "0" {
 		t.Fatalf("order 4 %+v", r)
 	}
-	open, err := repo.OpenBookOrders(ctx, book, "60")
+	open, err := repo.ListBookOrders(ctx, orders.BookOrderFilter{Books: []string{book}, SubaccountID: "60", Status: "open",
+		Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

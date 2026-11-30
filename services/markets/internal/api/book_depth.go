@@ -45,6 +45,9 @@ type bookDepthResponse struct {
 	Bids     []bookDepthLevel `json:"bids"`
 	Asks     []bookDepthLevel `json:"asks"`
 	ReadAt   int64            `json:"read_at"`
+	// Resting is the series' resting orders (OnchainBook v3) as price levels, from the book indexer (about 20 blocks
+	// behind `read_at`'s ladder); absent for a book the matcher does not index for orders.
+	Resting *restingDepth `json:"resting,omitempty"`
 }
 
 // bookChain is the one chain read /book-depth makes: eth_call at latest.
@@ -94,6 +97,13 @@ func (s *Server) handleBookDepth(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the onchain book could not be read; retry shortly"})
 		return
 	}
+	resting, err := s.resting(r, depth.Book, market.AssetAddress, market.SubID)
+	if err != nil {
+		slog.Warn("book_depth_resting_unreadable", "market", market.Symbol, "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the resting orders could not be read; retry shortly"})
+		return
+	}
+	depth.Resting = resting
 	w.Header().Set("Cache-Control", "max-age=5")
 	writeJSON(w, http.StatusOK, depth)
 }

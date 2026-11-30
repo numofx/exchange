@@ -13,6 +13,7 @@ func (s *Server) routes(integrations *integrationCache) chi.Router {
 	router.Get("/markets", s.handleMarkets)
 	router.Get("/book", s.handleBook)
 	router.Get("/book-depth", s.handleBookDepth)
+	router.Get("/book-orders", s.handleBookOrders)
 	router.Get("/trades", s.handleTrades)
 	router.Get("/candles", s.handleCandles)
 	router.Get("/integrations/tickers", integrations.wrap(s.handleIntegrationTickers))
