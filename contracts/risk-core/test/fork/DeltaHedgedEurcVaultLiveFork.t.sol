@@ -39,8 +39,12 @@ contract DeltaHedgedEurcVaultLiveFork is Test {
   address owner = address(0x0a1e);
   uint constant START = 30e6;
 
+  /// @dev 2026-11-30 10:00 UTC: EURC-30NOV26 (market 1) still trading, #58 quoting. At head the series is past its last
+  ///      trade (14:30 that day) and the book answers OB_TradingClosed: the world this test describes is pinned here.
+  uint constant FORK_BLOCK = 64_212_122;
+
   function setUp() public {
-    vm.createSelectFork(vm.envString("BASE_RPC_URL"));
+    vm.createSelectFork(vm.envString("BASE_RPC_URL"), FORK_BLOCK);
     (address loan, address coll, address oracle, address irm, uint lltv) =
       IMorphoLive(MORPHO).idToMarketParams(MARKET_ID);
     lending = MorphoMarketParams(loan, coll, oracle, irm, lltv);
