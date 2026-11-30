@@ -3,8 +3,13 @@
 Resting limit orders on the OnchainBook, merged with makers' splines in one `take`: the B13 constraint in
 `eurc-usdc-futures-spec.md` and roadmap item 6, scoped against two references. Perpl
 (docs.perpl.xyz/exchange/order-book) for the EVM data structures; Phoenix
-(docs.phoenix.trade/phoenix/matching-engine/fifo-order-book, spline-liquidity) for the semantics. Nothing here is
-built. Target: a series after 30NOV26; the deployed books are immutable, so this ships as a new book with a new series.
+(docs.phoenix.trade/phoenix/matching-engine/fifo-order-book, spline-liquidity) for the semantics. Target: a series
+after 30NOV26; the deployed books are immutable, so this ships as a new book with a new series.
+
+**Status (2026-11-30): phase 2 built in the source, not deployed, not audited.** See "Built" at the end. Phases 1
+(custody for resting orders), 3 (services and app) and 4 (audit, rehearsal, deploy) are not started. The deployed v1
+and v2 books and their makers are untouched: this changes `src/periphery/OnchainBook.sol`, which only a new deployment
+uses.
 
 ## What exists today
 
@@ -136,3 +141,77 @@ About 5–7 weeks of build before an audit. The current series expire on 30 Nov;
 2. Who pays for posts: the venue (gasless, rate-limited) or the user.
 3. Equal-price priority: splines first (Phoenix, proposed) or resting orders first.
 4. Maker incentive: zero fee (proposed) or a rebate.
+
+## Built (phase 2, 2026-11-30)
+
+Owner decisions 3 and 4 taken as proposed: **at an equal price splines fill first**; **resting makers pay no fee**.
+Decision 1 is only partly answered by what exists: BookCustodian (option A) is deployed but immutable, and it has no
+post, cancel or change action, so **app users cannot rest orders until a custodian with those actions exists**.
+Self-custodied accounts (option B, makers, routers) can rest orders on the new book directly. Decision 2 belongs to
+that custodian work.
+
+**Contracts** (`src/periphery/`):
+
+| | |
+|---|---|
+| `FifoBookLib.sol` | Linked library (DELEGATECALL), storage in the book. Per side a three-level bitmap over 2^24 ticks; per level a doubly linked FIFO list; one 240-bit slot per order (account, lots, tick, expiry, links, account-list index, flags); per account its order ids per side, at most 64 a side, removal O(1) by swap-and-pop. Order ids are a monotonic uint32 per market, not reused slots |
+| `OnchainBook.sol` | The deployed address and the only type callers use. Declares every type, event and error, all storage as one `State` struct, and the admin, maker, order-management (`cancelOrder`, `cancelAllOrders`, `changeOrder`, `pokeOrders`, `setOrderParams`) and view code. `take`, `quote` and `placeOrder` run the taker engine by DELEGATECALL. Same constructor, same functions and events as v2: deploy scripts, tests and the book-maker's calls are unchanged |
+| `OnchainBookTaker.sol` | The walk, settlement, take, quote and order placing. Created by the book's constructor, so the pair is fixed; refuses a direct call. Declares the book's layout (same bases, then `OnchainBook.State`) and nothing else: `scripts/check-book-layout.sh` compares the compiled layouts, in CI and `verify.sh` |
+| `OnchainBookLib.sol` | Internal helpers both contracts compile in (margin coverage, purge, peg, allowance, authorize) |
+
+Why not the library alone (constraint 3): with the FIFO book in `FifoBookLib` the book was still 39,299 bytes; the
+merged walk and one-batch settlement are the bulk. Split, the book is 23,485 bytes and the taker 22,860 (EIP-170:
+24,576); the book's initcode, which carries the taker's, is 47,301 (EIP-3860: 49,152). Both margins are thin: the
+next feature needs a cut first.
+
+**Semantics as built:**
+
+- One `take` walks splines and resting levels together, best price first; at an equal price splines (registration
+  order), then resting orders by time. A resting level counts once against `maxLevels`. Every fill stays inside the
+  index band; a resting level short of the near edge is passed over, as a spline level is.
+- `placeOrder(PlaceOrder, reports)`: `Limit` (take, rest the rest), `PostOnly` (revert `OB_WouldTake` if any of it would
+  fill now, judged by the take's own walk; posts no reports; no sliding), `ImmediateOrCancel`, `FillOrKill`;
+  reduce-only (clamped to the position when placed, again at each fill, and dropped when there is nothing to reduce);
+  expiry (an expired order is passed over and removed by the take that meets it; no recycling fee, not built).
+- `changeOrder`: a smaller size with the same expiry is cut in place and keeps priority; a larger size or a new expiry
+  is a new id at the back, with every check a post makes. Price changes are cancel and post.
+- Self-trade: `Abort`; `DecrementTake` (cancels the crossing size from the take and leaves that account, spline or
+  resting, out for the rest of the take, so a re-planned round cannot cancel it twice); `CancelResting` (new: cancels
+  the taker owner's crossing resting order and goes on; against a spline it acts as DecrementTake).
+- Who may rest: an account under the market's engine (checked, as for makers), not in an auction, with the book's
+  allowance, that is not a registered spline maker in the market (Phoenix's rule); an account with orders cannot
+  register as a maker. `setOrderParams(market, minLots, maxOrders)`; `maxOrders` 0, the default, is off.
+- **Margin for resting orders.** The engine reserves none, so a post must leave initial margin of at least the
+  engine's futures IM on the notional of all the account's resting orders plus twice the index band (reduce-only
+  orders: the band part only). Gross, never netted: conservative. Afterwards anyone may `pokeOrders` an account whose
+  margin no longer covers its orders, or that changed hands, is in an auction or withdrew the allowance.
+- **Failures at fill time.** On chain facts (allowance gone, account transferred, auction live) purge the account's
+  orders, whoever takes. A settlement revert is not attributable (the taker is in every batch), so that account is
+  only left out of the take; `pokeOrders` is the way to remove it.
+- **Settlement.** One `submitTransfers` for the whole round: every counterparty's position leg and one fee leg. If it
+  reverts, one batch per counterparty with skip-and-re-plan, as before; out of gas still reverts the take. Spline
+  takes change too: two makers now settle in one batch.
+- Caps per take: 8 resting counterparties (with at most 8 makers, 16 in all), 64 orders filled, 64 dropped and 256
+  read (filled or passed over) per round, 16 resting failures. Reaching any cap ends the walk there (a later order
+  never fills before an earlier one).
+- Known: a `Limit` order's remainder rests even if it still crosses a level the take could not fill (out of band, a
+  failed counterparty, `maxLevels`, a cap), and splines can move across resting orders. Nothing matches resting
+  against splines, so the book can show crossed; depth readers must not assume best bid < best ask.
+
+**Tests:** `test/periphery/FifoBookLib.t.sol` (the structure against a brute-force model, fuzzed across every bitmap
+boundary) and `test/periphery/OnchainBookFifo.t.sol` (35: priority, order types, cancel and change, expiry,
+self-trade incl. DecrementTake across a re-plan, reduce-only, margin, purges incl. a re-allowed new owner, batch
+fallback, the read cap, quote equals take, reentry, the engine's direct-call guard). The 104 existing book tests pass
+unchanged. **Broken and restored, each red:** 17 mutations (equal-price priority, margin at post, expiry, new-owner
+binding, engine guard, bitmap off-by-one, no batch fallback, no purge, reduce-only at fill, allowance at fill,
+PostOnly, partial fill keeps place, account index, maker may rest, DecrementTake recount, read cap, poke on margin).
+`scripts/check-book-layout.sh` (CI and `verify.sh`) went red on a variable added to the taker. Not run: the fork
+suites (no `BASE_RPC_URL` here); `OnchainBookDeployFork`, `OnchainBookCngnDeployFork` and `OnchainBookKitFork` deploy
+this code through the deploy scripts and must pass before any deployment. Gas, unit stack: a take across 8 resting accounts and 2 splines,
+4,255,964.
+
+**Not done (each its own work):** a custodian that can post, cancel and change for app users (phase 1 for resting
+orders); the indexer (`OrderPosted`, `OrderChanged`, `OrderRemoved`, `OrderFilled`), depth from `level`/`nextLevel`
+merged into `/book-depth`, the relay and the app (phase 3); fork tests on the live engine, an external audit, and a
+deployment for a new series (phase 4). `IOnchainBook` (the take kit) gains `CancelResting` only; the order functions
+are on `OnchainBook`.

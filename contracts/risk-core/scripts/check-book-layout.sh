@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# OnchainBookTaker runs by DELEGATECALL in OnchainBook's storage, so the two must lay out storage identically: the same
+# bases in the same order, then `OnchainBook.State s`, and nothing else. A variable added to either moves every slot the
+# other writes. This compares the compiled layouts (label, slot, offset, type) and fails on any difference.
+#
+# Run from contracts/risk-core. CI and scripts/verify.sh both run it, after a `forge build`.
+set -euo pipefail
+
+layout() {
+  # --force: after a plain `forge build` the cached artifact has no layout and inspect reads nothing (seen 2026-11-30)
+  forge inspect "src/periphery/$1.sol:$1" storageLayout --json --force \
+    | python3 -c 'import json,sys; [print(e["label"], e["slot"], e["offset"], e["type"]) for e in json.load(sys.stdin)["storage"]]'
+}
+
+book=$(layout OnchainBook)
+taker=$(layout OnchainBookTaker)
+
+if [[ "$book" != "$taker" ]]; then
+  echo "OnchainBook and OnchainBookTaker storage layouts differ:" >&2
+  diff <(echo "$book") <(echo "$taker") >&2 || true
+  exit 1
+fi
+echo "OnchainBook and OnchainBookTaker share one storage layout:"
+echo "$book"

@@ -306,6 +306,19 @@ abstract contract OnchainBookBase is Test {
     return subAccounts.getBalance(acc, cash, 0);
   }
 
+  /// @dev A second market whose adapter re-enters the book from acceptData.
+  function _evilMarket() internal returns (ReentrantAdapter evil, uint m2) {
+    evil = new ReentrantAdapter(adapter, address(book));
+    // createMarket takes only the adapter behind the future's index; the hostile one stands in there as if the index
+    // had been rotated to it, which is how outside code could still reach the take.
+    vm.mockCall(address(index), abi.encodeWithSignature("adapter()"), abi.encode(address(evil)));
+    m2 = book.createMarket(
+      future, subId, IOnchainBookManager(address(engine)), StreamsIndexAdapter(address(evil)), TICK, LOT
+    );
+    vm.clearMockedCalls();
+    book.setMarketParams(m2, FEE_RATE, 1, 1 hours, 8, true);
+  }
+
   function _fee(uint lots, uint price) internal pure returns (uint) {
     uint notional = lots * LOT * 1_000e18 / 1e18 * price / 1e18;
     return (notional * FEE_RATE + 1e18 - 1) / 1e18;
@@ -834,18 +847,6 @@ contract OnchainBookTest is OnchainBookBase {
   ////////////////
   // Reentrancy //
   ////////////////
-
-  function _evilMarket() internal returns (ReentrantAdapter evil, uint m2) {
-    evil = new ReentrantAdapter(adapter, address(book));
-    // createMarket takes only the adapter behind the future's index; the hostile one stands in there as if the index
-    // had been rotated to it, which is how outside code could still reach the take.
-    vm.mockCall(address(index), abi.encodeWithSignature("adapter()"), abi.encode(address(evil)));
-    m2 = book.createMarket(
-      future, subId, IOnchainBookManager(address(engine)), StreamsIndexAdapter(address(evil)), TICK, LOT
-    );
-    vm.clearMockedCalls();
-    book.setMarketParams(m2, FEE_RATE, 1, 1 hours, 8, true);
-  }
 
   function testReentryIntoTakeIsRefused() public {
     (ReentrantAdapter evil, uint m2) = _evilMarket();

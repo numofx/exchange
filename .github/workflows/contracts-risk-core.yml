@@ -36,6 +36,8 @@ jobs:
       - run: for f in scripts/ops/*.py scripts/ops/*/*.py; do if grep -q -- "--self-test" "$f"; then echo "$f"; python3 "$f" --self-test || exit 1; fi; done
       # Every ops script, one at a time: `bash -n a.sh b.sh` parses only a.sh. Mirrors verify.sh.
       - run: for f in scripts/ops/*.sh; do bash -n "$f" || exit 1; done
+      # OnchainBookTaker runs by DELEGATECALL in OnchainBook's storage: their layouts must match. Mirrors verify.sh.
+      - run: bash scripts/check-book-layout.sh
       - run: forge test -vvv
         env:
           BASE_RPC_URL: ${{ secrets.BASE_RPC_URL }}   # every suite under test/fork/ needs it

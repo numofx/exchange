@@ -14,8 +14,10 @@ interface IOnchainBook {
   enum SelfTradeMode {
     /// @dev revert the whole take on crossing a maker the taker's owner also owns
     Abort,
-    /// @dev skip that maker for the rest of the take
-    DecrementTake
+    /// @dev cancel the crossing size from the take; that maker, or resting account, is out for the rest of the take
+    DecrementTake,
+    /// @dev cancel a crossing resting order of the taker's owner and go on (v3 books); against a spline, DecrementTake
+    CancelResting
   }
 
   struct TakeOrder {
