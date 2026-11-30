@@ -389,7 +389,7 @@ func TestAChainAdjustmentInABookTransactionIsNotSkippedAsAVenueFill(t *testing.T
 	})
 	if _, _, err := repo.ApplyBookEvents(ctx, book, []orders.BookFill{{TxHash: tx, LogIndex: 1, BlockNumber: 5,
 		BlockTime: time.Now(), AssetAddress: asset, SubID: "0", TakerSubaccountID: "7", MakerSubaccountID: "8",
-		Side: orders.SideBuy, Price: "1", Size: "1", TakerFee: "0"}}, nil, 5); err != nil {
+		Side: orders.SideBuy, Price: "1", Size: "1", TakerFee: "0"}}, nil, nil, 5); err != nil {
 		t.Fatal(err)
 	}
 	applied, skipped, err := repo.ApplyChainAdjustments(ctx, asset, []orders.ChainPositionAdjustment{

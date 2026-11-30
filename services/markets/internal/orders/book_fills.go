@@ -63,7 +63,8 @@ func (r *Repository) BookIndexCursor(ctx context.Context, book string) (block ui
 // ApplyBookEvents writes a block range's fills and takes and moves the cursor to `through`, in one transaction, so
 // a range is either wholly on the tape or not at all. A row already written (the same transaction and log index) is
 // left alone: re-reading a range after a crash between the chain read and the commit writes nothing twice.
-func (r *Repository) ApplyBookEvents(ctx context.Context, book string, fills []BookFill, takes []BookTake, through uint64) (newFills, newTakes int, err error) {
+func (r *Repository) ApplyBookEvents(ctx context.Context, book string, fills []BookFill, takes []BookTake,
+	orderEvents []BookOrderEvent, through uint64) (newFills, newTakes int, err error) {
 	book = strings.ToLower(strings.TrimSpace(book))
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -98,6 +99,11 @@ on conflict (tx_hash, log_index) do nothing`,
 			return 0, 0, mapPGError(err)
 		}
 		newTakes += int(tag.RowsAffected())
+	}
+	// Resting orders (OnchainBook v3), in the same transaction: a range whose order events do not follow from the
+	// stored orders writes nothing, its fills included, and the cursor stays.
+	if _, err := applyBookOrderEvents(ctx, tx, book, orderEvents); err != nil {
+		return 0, 0, err
 	}
 	if err := setBookCursor(ctx, tx, book, through); err != nil {
 		return 0, 0, err

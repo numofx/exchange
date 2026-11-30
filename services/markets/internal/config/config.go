@@ -167,8 +167,9 @@ type Config struct {
 	// v2's <BASE>-<expiry> series. Each is read, admitted and matched through its own reader.
 	FutureSeries []FutureSeries
 	// OnchainBooks are risk-core's OnchainBooks whose Fill and TakeExecuted events the matcher indexes onto the series'
-	// tapes (matching/book_indexer.go), one indexer each: ONCHAIN_BOOK_ADDRESS (v1, EURC-30NOV26) and
-	// ONCHAIN_BOOK_V2_ADDRESS (spec C4), each with its <NAME>_START_BLOCK. Empty, nothing is indexed.
+	// tapes (matching/book_indexer.go), one indexer each: ONCHAIN_BOOK_ADDRESS (v1, EURC-30NOV26),
+	// ONCHAIN_BOOK_V2_ADDRESS (spec C4), ONCHAIN_BOOK_CNGN_ADDRESS and ONCHAIN_BOOK_V3_ADDRESS (resting orders), each
+	// with its <NAME>_START_BLOCK. Empty, nothing is indexed.
 	OnchainBooks []OnchainBookSource
 	// OptionSeries (OPTION_SERIES, a JSON array) are the listed option expiries, each strike a call and a put market
 	// (option_series.go). Unset, no options are listed.
@@ -804,7 +805,10 @@ type OnchainBookSource struct {
 
 // onchainBookEnvNames are the env prefixes of the books, in order: <NAME>_ADDRESS and <NAME>_START_BLOCK.
 // ONCHAIN_BOOK_CNGN (2026-11-18) is the adapter-less cNGN book (risk-core ONCHAIN_BOOK_CNGN.json): the same events.
-var onchainBookEnvNames = []string{"ONCHAIN_BOOK", "ONCHAIN_BOOK_V2", "ONCHAIN_BOOK_CNGN"}
+// ONCHAIN_BOOK_V3 is a book with resting orders (risk-core OnchainBook v3, not deployed as of 2026-11-30): the same
+// Fill and TakeExecuted, plus the order events the indexer keeps in book_orders. Every book is read for both; the
+// earlier ones emit no order events.
+var onchainBookEnvNames = []string{"ONCHAIN_BOOK", "ONCHAIN_BOOK_V2", "ONCHAIN_BOOK_CNGN", "ONCHAIN_BOOK_V3"}
 
 func (c *Config) loadOnchainBooks(getenv func(string) string) error {
 	c.OnchainBooks = nil

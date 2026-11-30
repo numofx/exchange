@@ -306,6 +306,14 @@ chain, with no order and no matcher. Its fills trade the same series, so the mat
   `FUTURE_SERIES` does not list. The error is logged (`book_indexer_tick_failed`) and shown on the matcher's `/healthz`
   as `book_indexer.last_error`, with the lag in `book_indexer.lag_blocks`. `book_indexer` is the first configured
   book; `book_indexers` lists every book's, with its address.
+- **Resting orders (OnchainBook v3).** The same indexer reads `OrderPosted`, `OrderFilled`, `OrderChanged` and
+  `OrderRemoved` (earlier books emit none) into `book_orders`, each order's state (`open` rows are a market's resting
+  depth and an account's Open Orders: `Repository.OpenBookOrders`), and `book_order_events`, every event. They are
+  written in the range's transaction with its fills and cursor. A resting fill is on the tape as any book fill (its
+  `Fill`); `book_order_events` ties it to the order. Also fails closed: an event the stored orders cannot explain (a
+  fill or change of an order not open, more than it has left, at another price or for another account; a cut in place
+  that grows it; a replacement never posted; an order id posted twice), or an account's `OrderFilled` amounts that do
+  not sum to the take's `Fill` for it. Order ids are per book market, so the key is (book, market, order).
 - **Not the perp ledger's "venue fill".** The reduce-only ledger skips a `BalanceAdjusted` in a transaction the matcher
   settled; a book transaction is not one (`source = 'matching'` only).
 
@@ -315,6 +323,7 @@ Config, per book, each address with its deploy block (required with it):
 |---|---|---|
 | v1, EURC-30NOV26 | `ONCHAIN_BOOK_ADDRESS` (from `ONCHAIN_BOOK.json`) | `ONCHAIN_BOOK_START_BLOCK` |
 | v2, spec C4 | `ONCHAIN_BOOK_V2_ADDRESS` (from `ONCHAIN_BOOK_V2.json`) | `ONCHAIN_BOOK_V2_START_BLOCK` (its `deployBlock`) |
+| v3, resting orders (not deployed) | `ONCHAIN_BOOK_V3_ADDRESS` | `ONCHAIN_BOOK_V3_START_BLOCK` |
 
 Either, both or neither may be set; neither indexes nothing. The same address under both names is refused.
 

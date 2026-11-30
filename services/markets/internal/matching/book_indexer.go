@@ -26,6 +26,18 @@ const (
 	// uint256 avgPrice, uint256 fee)
 	bookTakeTopic = "0xf32b723fce7697fe2cd9b5c43451ac97e39dafb0614d2574ad9a3c2c62ea7f01"
 
+	// OnchainBook v3's resting orders. An earlier book emits none of them.
+	// OrderPosted(uint256 indexed marketId, uint256 indexed orderId, uint256 indexed accountId, bool isBid,
+	// uint256 price, uint256 amount, uint64 expiry, bool reduceOnly)
+	bookOrderPostedTopic = "0x5588a111e7e4b2db7b887b4e5fabda3f7b754a352c026239585b44ab360e55f3"
+	// OrderChanged(uint256 indexed marketId, uint256 indexed orderId, uint256 newOrderId, uint256 amount, uint64 expiry)
+	bookOrderChangedTopic = "0x1a64ba1b6b385c43f4444f52ae9a40055896d6caee52a378a70fca6b830f8e88"
+	// OrderRemoved(uint256 indexed marketId, uint256 indexed orderId, uint256 indexed accountId, uint8 reason)
+	bookOrderRemovedTopic = "0x714df9aa2f78a318e91996529027a2c12c1e5f2b2c6bc93432a38252f853fa33"
+	// OrderFilled(uint256 indexed marketId, uint256 indexed orderId, uint256 indexed accountId, uint256 amount,
+	// uint256 price)
+	bookOrderFilledTopic = "0x565ce1b7a83aa59eb4ee53bce92a47b6723e6a299e8ff742cc378600acf0dc27"
+
 	bookMarketsSelector = "0xb1283e77" // OnchainBook.markets(uint256)
 	// The words of markets(id) the indexer reads: the future, and the series' subId. A market never changes either.
 	bookMarketFutureWord = 0
@@ -153,18 +165,18 @@ func (b *bookIndexer) tick(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("read logs %d..%d: %w", from, to, err)
 		}
-		fills, takes, err := b.decode(ctx, logs)
+		fills, takes, orderEvents, err := b.decode(ctx, logs)
 		if err != nil {
 			return fmt.Errorf("blocks %d..%d: %w", from, to, err)
 		}
-		newFills, newTakes, err := b.orders.ApplyBookEvents(ctx, b.book, fills, takes, to)
+		newFills, newTakes, err := b.orders.ApplyBookEvents(ctx, b.book, fills, takes, orderEvents, to)
 		if err != nil {
 			return fmt.Errorf("apply %d..%d: %w", from, to, err)
 		}
 		b.note(func(s *indexerStatus) { s.CursorBlock = to; s.LastAppliedAt = time.Now() })
-		if len(takes) > 0 {
+		if len(takes) > 0 || len(orderEvents) > 0 {
 			slog.Info("book_indexer_applied", "from", from, "to", to, "fills", len(fills), "takes", len(takes),
-				"new_fills", newFills, "new_takes", newTakes)
+				"order_events", len(orderEvents), "new_fills", newFills, "new_takes", newTakes)
 		}
 		from = to + 1
 	}
@@ -298,10 +310,18 @@ func decodeBookLogs(logs []rawBookLog) ([]bookLog, error) {
 
 // decode turns a range's logs into the rows to write: each event resolved to its series and converted to the venue's
 // units (price quote per base, size in the series' order units, the fee in the quote asset), at its block's time.
-func (b *bookIndexer) decode(ctx context.Context, raw []rawBookLog) ([]orders.BookFill, []orders.BookTake, error) {
+func (b *bookIndexer) decode(ctx context.Context, raw []rawBookLog) ([]orders.BookFill, []orders.BookTake,
+	[]orders.BookOrderEvent, error) {
 	logs, err := decodeBookLogs(raw)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	orderLogs, err := decodeOrderLogs(raw)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := checkOrderFills(logs, orderLogs); err != nil {
+		return nil, nil, nil, err
 	}
 	fillCounts := map[string]int{}
 	for _, l := range logs {
@@ -315,12 +335,12 @@ func (b *bookIndexer) decode(ctx context.Context, raw []rawBookLog) ([]orders.Bo
 	for _, l := range logs {
 		instrument, err := b.market(ctx, l.marketID)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		at, ok := times[l.blockNumber]
 		if !ok {
 			if at, err = b.blockTime(ctx, l.blockNumber); err != nil {
-				return nil, nil, fmt.Errorf("block %d time: %w", l.blockNumber, err)
+				return nil, nil, nil, fmt.Errorf("block %d time: %w", l.blockNumber, err)
 			}
 			times[l.blockNumber] = at
 		}
@@ -330,7 +350,7 @@ func (b *bookIndexer) decode(ctx context.Context, raw []rawBookLog) ([]orders.Bo
 		}
 		size, err := bookSize(l.amount, instrument)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s log %d: %w", l.txHash, l.logIndex, err)
+			return nil, nil, nil, fmt.Errorf("%s log %d: %w", l.txHash, l.logIndex, err)
 		}
 		if !l.isTake {
 			fills = append(fills, orders.BookFill{
@@ -353,7 +373,11 @@ func (b *bookIndexer) decode(ctx context.Context, raw []rawBookLog) ([]orders.Bo
 			FillCount: fillCounts[fmt.Sprintf("%s|%s|%s|%t", l.txHash, l.marketID, l.taker, l.isBuy)],
 		})
 	}
-	return fills, takes, nil
+	events, err := b.orderEvents(ctx, orderLogs, times)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return fills, takes, events, nil
 }
 
 // market is the listed series a book market trades, read once: a market's future and subId never change.
@@ -467,7 +491,8 @@ func (b *bookIndexer) logs(ctx context.Context, from, to uint64) ([]rawBookLog, 
 		"address":   b.book,
 		"fromBlock": fmt.Sprintf("0x%x", from),
 		"toBlock":   fmt.Sprintf("0x%x", to),
-		"topics":    []any{[]string{bookFillTopic, bookTakeTopic}},
+		"topics": []any{[]string{bookFillTopic, bookTakeTopic, bookOrderPostedTopic, bookOrderChangedTopic,
+			bookOrderRemovedTopic, bookOrderFilledTopic}},
 	}})
 	if err != nil {
 		return nil, err

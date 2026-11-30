@@ -85,3 +85,25 @@ func TestTheCngnBookIsIndexedBesideTheEurcBooks(t *testing.T) {
 		t.Fatal("the cNGN book at the EURC v2 book's address was accepted")
 	}
 }
+
+// A v3 book (resting orders) is one more indexer, under its own names, with the same rules.
+func TestTheV3BookIsIndexedBesideTheOthers(t *testing.T) {
+	const cngn, v3 = "0x5a35f149005ce74b874f7cf07cc2618bfa4f8bd4", "0x3333333333333333333333333333333333333333"
+	env := map[string]string{"ONCHAIN_BOOK_CNGN_ADDRESS": cngn, "ONCHAIN_BOOK_CNGN_START_BLOCK": "59258602",
+		"ONCHAIN_BOOK_V3_ADDRESS": v3, "ONCHAIN_BOOK_V3_START_BLOCK": "64500000"}
+	var cfg Config
+	if err := cfg.loadOnchainBooks(func(k string) string { return env[k] }); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.OnchainBooks) != 2 || cfg.OnchainBooks[1] != (OnchainBookSource{v3, 64500000}) {
+		t.Fatalf("%+v", cfg.OnchainBooks)
+	}
+	env["ONCHAIN_BOOK_V3_START_BLOCK"] = ""
+	if err := cfg.loadOnchainBooks(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("the v3 book without a start block was accepted")
+	}
+	env["ONCHAIN_BOOK_V3_ADDRESS"], env["ONCHAIN_BOOK_V3_START_BLOCK"] = cngn, "64500000"
+	if err := cfg.loadOnchainBooks(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("the v3 book at the cNGN book's address was accepted")
+	}
+}
