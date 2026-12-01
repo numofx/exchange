@@ -230,11 +230,10 @@ def gate_enable(chain: Chain, d: dict, vault: str, markets_url: str) -> list[Gat
     view = market_view(d, market)
     if chain.word(d["book"], pb.selector("makerAllowed") + word_address(view["makerOwner"])) != 1:
       problems.append(f"the {MARKETS[market][0]} maker {view['makerOwner']} is not allowed: {SETUP} has not landed")
-    if pb.market_word(chain, view, "enabled"):
-      problems.append(f"market {market} is already enabled")
+    # an enabled market is its action landed (a resumed batch), skipped by its postcondition: not a problem
     gates += [per_market(market, g) for g in (pb.gate_series(chain, view, need_open=True), pb.gate_index(chain, view),
                                              pb.gate_fee(chain, view, markets_url), pb.gate_makers(chain, view))]
-  custody = Gate("custody", not problems, "; ".join(problems) or "the vault owns the book; both makers allowed; both disabled")
+  custody = Gate("custody", not problems, "; ".join(problems) or "the vault owns the book; both makers allowed")
   return [custody] + gates + [gate_parity(chain, d, vault, attached=True)]
 
 

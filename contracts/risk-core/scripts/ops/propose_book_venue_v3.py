@@ -153,9 +153,13 @@ def gate_custody(chain: Chain, vault: str) -> Gate:
               else "the vault owns BookTakeModule and BookCustodian")
 
 
-def eta_verdict(etas: dict[str, int], now: int) -> Gate:
+def eta_verdict(etas: dict[str, int], now: int, enabled: dict[str, bool] | None = None) -> Gate:
+  """Each kind's queue: past its 48 h and inside its grace. A kind already enabled has landed (`enable` deletes its
+  eta), so it is not a problem: a resumed batch would otherwise stop before its second action."""
   problems = []
   for name, when in etas.items():
+    if (enabled or {}).get(name):
+      continue
     if when == 0:
       problems.append(f"{name} is not queued ({ALLOW} first)")
     elif now < when:
@@ -247,9 +251,10 @@ def main() -> int:
       return [Gate("v3 setup", owned, "the vault owns v3" if owned else "v3's book-setup has not landed"),
               v3.gate_parity(chain, d, vault, attached=True), gate_custody(chain, vault)]
     if args.batch == ENABLE:
-      etas = {name: chain.word(CUSTODIAN, selector("eta") + word_uint(k) + word_address(v3book))
-              for name, k in (("Book", KIND_BOOK), ("Module", KIND_MODULE))}
-      return [gate_custody(chain, vault), eta_verdict(etas, chain.head())]
+      kinds = (("Book", KIND_BOOK), ("Module", KIND_MODULE))
+      etas = {name: chain.word(CUSTODIAN, selector("eta") + word_uint(k) + word_address(v3book)) for name, k in kinds}
+      on = {name: chain.word(CUSTODIAN, selector("allowed") + word_uint(k) + word_address(v3book)) == 1 for name, k in kinds}
+      return [gate_custody(chain, vault), eta_verdict(etas, chain.head(), on)]
     return [gate_custody(chain, vault)] + gate_retire(chain, d, v3book, markets_url)
 
   current = gates()
@@ -312,6 +317,9 @@ def self_test() -> int:
   assert not eta_verdict({"Book": 200}, 100).ok
   assert eta_verdict({"Book": 200, "Module": 200}, 200).ok
   assert not eta_verdict({"Book": 200}, 200 + GRACE_SEC + 1).ok
+  # resumed after enable(Book) landed: its eta is deleted (0) but it is allowed; Module still gated on its own eta
+  assert eta_verdict({"Book": 0, "Module": 200}, 200, {"Book": True, "Module": False}).ok
+  assert not eta_verdict({"Book": 0, "Module": 300}, 200, {"Book": True, "Module": False}).ok
   # retirement waits for the app to be on v3
   assert depth_verdict({"EURC-31DEC26": (v3book, 1), "cNGN-31DEC26": (v3book, 2)}, v3book,
                        {"EURC-31DEC26": 1, "cNGN-31DEC26": 2}).ok
