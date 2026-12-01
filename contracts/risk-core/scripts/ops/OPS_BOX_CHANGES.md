@@ -21,8 +21,16 @@ the only place the box's real state is written down. Newest first.
   `numo-onchain-book-v3-setup` (`PYTHONUNBUFFERED=1`): action 0 `acceptOwnership()` MPCVault
   `272e6bd7-4c71-48e8-9cbf-6b63fb332da8`, digest `0x146433db…7e6ac`; then `setMakerAllowed` for `0x3448…` (`0x9e769347…`)
   and `0x7b96…` (`0x3c6bbc4a…`).
-- **Next:** `propose_book_venue_v3.py allow` once setup lands (the custodian's 48 h start), then the markets indexer
-  deploy and enable (run-sheet steps 3–5).
+- **Setup landed** (owner approved each): `acceptOwnership` `0x57db6f50…e7ab`; `setMakerAllowed(0x3448…)`
+  MPCVault `22b119a8-…`, `0xdc1100c2…6078`; `setMakerAllowed(0x7b96…)` `9d09e62f-…`, `0x37c5c9e7…c040`. Unit exited
+  ("book-setup: done").
+- **Allow landed** (`propose_book_venue_v3.py allow`, unit `numo-book-venue-v3-allow`; gates: v3 owned, parity 51,
+  the vault owns the take module and the custodian): `bookTake.setBookAllowed(v3, true)` MPCVault `5e87ad88-…`;
+  `custodian.queue(Book, v3)`, tx `0x171794b1…21b1`; `custodian.queue(Module, v3)` `b45a0fe3-…`, tx `0x0d13d140…f4bd`.
+  Read back: `allowedBooks(v3)` true; custodian eta Book **Thu 2026-12-03 14:04:31 UTC**, Module 14:04:59 (7-day
+  grace). The makers move after that, never before.
+- **Next:** markets indexer deploy (step 4, go-ahead), enable both markets (step 5), the makers' allowances (step 6,
+  owner), then Thu 14:05 `propose_book_venue_v3.py enable` and the cutover.
 
 ## 2026-12-01 13:00 UTC: signer balance check: retired relayer dropped; it has paged since 2026-11-24 (SSM)
 

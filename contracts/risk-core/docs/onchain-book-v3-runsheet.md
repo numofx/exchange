@@ -1,6 +1,10 @@
 # OnchainBook v3 run-sheet: one book for both pairs, the makers and the app moved to it
 
-Prepared 2026-12-01. **Nothing here has been sent.** Each step that sends is its own go-ahead.
+Prepared 2026-12-01. Each step that sends is its own go-ahead.
+
+**Status 2026-12-01 ~14:05 UTC:** steps 1–3 done. Book `0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1` (block
+64,710,358); setup landed; take module allows it; custodian queued, **unlocks Thu 2026-12-03 14:05 UTC**
+(`OPS_BOX_CHANGES.md`).
 
 ## Decided (owner, 2026-12-01)
 
