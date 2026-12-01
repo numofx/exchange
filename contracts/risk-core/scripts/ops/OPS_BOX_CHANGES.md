@@ -5,6 +5,25 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 14:44–14:49 UTC: CUTOVER to OnchainBook v3, before the custodian's unlock (owner's choice; ECS)
+
+- **Owner's decision** (asked with the consequence): cut over now rather than at Thu 14:05. BookCustodian enforces its
+  48 h (`BC_TooEarly` before Thu 2026-12-03 14:04 UTC), so until then **app users trading through custody cannot trade
+  either future** (the API routes to v3, the custodian refuses it: `BC_NotAllowed`). Direct, BookTakeModule and router
+  takes work on v3 now.
+- **One apply** from `main` (plan read: only these deltas): EURC maker `MM_BOOK_ADDRESS` v2 `0x83C5…` -> v3, market
+  2 -> 1; cNGN maker `MM_BOOK_ADDRESS` `0x5a35…` -> v3 (market 2); `BOOK_TAKE_BOOKS` on markets and execution: the two
+  v2 books -> v3 only (`distinct` of the makers' books). The maker precondition "the cNGN maker's book is the EURC
+  book" assumed two books: now "never the same (book, market)", market ids as locals (proved: same market fails the
+  plan). Matcher untouched. Applied 14:44:13; old maker, markets and execution tasks all STOPPED by 14:49:10.
+- **Read back:** #58 registered on v3 market 1 (preflight 14:45:30, quoting 14:45:31), #60 on market 2 (`0x7ed6fdb1…`,
+  quoting 14:47:33); `makers(1)` [58], `makers(2)` [60]; a no-account `quote` fills 3.012 contracts a side on both (EURC
+  1.087657 / 1.093329, cNGN 0.000682405 / 0.000688535); `/book-depth` serves v3 (market_id 1 and 2). Unquoted about
+  1 min on EURC and 3 on cNGN.
+- **Rollback:** the two `*_maker_book` defaults back to the v2 books and `mm_book_v2_market_id` "2", one apply.
+- **Not yet:** the v2 markets are still enabled (no maker quotes them; the API no longer routes there); `retire` gates
+  on the custodian allowing v3, so it runs Thursday after the custodian enable.
+
 ## 2026-12-01 14:34–14:38 UTC: makers stopped ~4 min for their v3 allowances (run-sheet step 6, done early; ECS, owner)
 
 - **Why stopped:** each maker wallet has one sender, its bot. A first allowance run at ~14:25 raced the live EURC bot

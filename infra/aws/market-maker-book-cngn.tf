@@ -32,8 +32,8 @@ variable "image_market_maker_book_cngn" {
 variable "onchain_book_cngn_maker_book" {
   description = "The cNGN book (ONCHAIN_BOOK_CNGN.json .book)."
   type        = string
-  # Deployed 2026-11-18; setup landed (vault owns it, 0x7b96… allowed); market disabled until the enable batch.
-  default = "0x5a35f149005Ce74b874F7Cf07CC2618BFA4F8Bd4"
+  # OnchainBook v3 (ONCHAIN_BOOK_V3.json) since the cutover 2026-12-01, cNGN market 2; was the cNGN book 0x5a35…8Bd4.
+  default = "0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1"
 }
 
 variable "onchain_book_cngn_maker_account_id" {
@@ -85,7 +85,7 @@ resource "aws_ecs_task_definition" "market_maker_book_cngn" {
 
       environment = [
         { name = "MM_BOOK_ADDRESS", value = var.onchain_book_cngn_maker_book },
-        { name = "MM_BOOK_MARKET_ID", value = "2" }, # 31DEC26 (market 2), from 30NOV26 at its cutoff (roll, 2026-11-30)
+        { name = "MM_BOOK_MARKET_ID", value = local.mm_book_cngn_market_id },
         { name = "MM_BOOK_ACCOUNT_ID", value = var.onchain_book_cngn_maker_account_id },
         { name = "MM_BOOK_REFERENCE_URL", value = "http://127.0.0.1:8787/usd-per-cngn" },
         { name = "MM_BOOK_REFERENCE_MAX_AGE_SECONDS", value = "300" },
@@ -139,8 +139,10 @@ resource "aws_ecs_task_definition" "market_maker_book_cngn" {
 
   lifecycle {
     precondition {
-      condition     = lower(var.onchain_book_cngn_maker_book) != lower(var.onchain_book_v2_maker_book)
-      error_message = "the cNGN maker's book is the EURC v2 book."
+      # One book may hold both pairs (OnchainBook v3, 2026-12-01): two makers on one (book, market) never.
+      condition = (lower(var.onchain_book_cngn_maker_book) != lower(var.onchain_book_v2_maker_book)
+      || local.mm_book_cngn_market_id != local.mm_book_v2_market_id)
+      error_message = "the cNGN and EURC makers would quote the same book and market."
     }
     precondition {
       condition     = var.onchain_book_cngn_maker_account_id != var.onchain_book_v2_maker_account_id
@@ -165,4 +167,9 @@ resource "aws_ecs_service" "market_maker_book_cngn" {
     security_groups  = [aws_security_group.app.id]
     assign_public_ip = false
   }
+}
+
+locals {
+  # cNGN-31DEC26 on OnchainBook v3 (market 2), from the cNGN book's market 2 at the cutover (2026-12-01)
+  mm_book_cngn_market_id = "2"
 }

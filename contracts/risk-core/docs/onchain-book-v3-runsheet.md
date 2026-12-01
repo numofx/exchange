@@ -2,9 +2,9 @@
 
 Prepared 2026-12-01. Each step that sends is its own go-ahead.
 
-**Status 2026-12-01 ~14:20 UTC:** steps 1–5 done. Book `0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1` (block
-64,710,358); setup landed; take module allows it; custodian queued, **unlocks Thu 2026-12-03 14:05 UTC**; markets 263f260b
-index it; both markets enabled, no maker yet (`OPS_BOX_CHANGES.md`). Step 6 done 14:38 (makers stopped ~4 min, back on v2). Next: 7 and 8 on Thursday; 8's stop-and-grant is no longer needed.
+**Status 2026-12-01 14:49 UTC: CUT OVER.** Both makers quote v3 (EURC market 1, cNGN market 2) and the app routes
+there; done before the custodian unlocks (owner's choice): custody users cannot trade the futures until step 7, Thu
+2026-12-03 14:05 UTC. Remaining: 7 (custodian enable), 10 (retire, gated on 7), 11 (canaries), 12.
 
 ## Decided (owner, 2026-12-01)
 

@@ -20,8 +20,9 @@ variable "image_market_maker_book_v2" {
 variable "onchain_book_v2_maker_book" {
   description = "The v2 book the maker quotes (ONCHAIN_BOOK_V2.json .book). Separate from onchain_book_v2_address, the matcher's indexer, so setting one does not redeploy the other."
   type        = string
-  # Deployed 2026-11-17 (ONCHAIN_BOOK_V2.json); setup batch landed, market disabled until the enable batch.
-  default = "0x83C5741a24d57189379E1215F7A22d9f048E89d5"
+  # OnchainBook v3 (ONCHAIN_BOOK_V3.json) since the cutover 2026-12-01, EURC market 1; was the v2 book 0x83C5…89d5.
+  # The same spelling as onchain_book_cngn_maker_book: book_take_books is their distinct set.
+  default = "0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1"
   validation {
     condition     = var.onchain_book_v2_maker_book == "" || can(regex("^0x[0-9a-fA-F]{40}$", var.onchain_book_v2_maker_book))
     error_message = "onchain_book_v2_maker_book must be an address or empty."
@@ -93,7 +94,7 @@ resource "aws_ecs_task_definition" "market_maker_book_v2" {
 
     environment = [
       { name = "MM_BOOK_ADDRESS", value = var.onchain_book_v2_maker_book },
-      { name = "MM_BOOK_MARKET_ID", value = "2" }, # EURC-31DEC26 (market 2), from 30NOV26 (roll, 2026-12-01)
+      { name = "MM_BOOK_MARKET_ID", value = local.mm_book_v2_market_id },
       { name = "MM_BOOK_ACCOUNT_ID", value = var.onchain_book_v2_maker_account_id },
       { name = "MM_BOOK_REFERENCE_MARKET_ID", value = "2" },
       { name = "MM_BOOK_SELF_PRICED", value = "true" },
@@ -155,4 +156,9 @@ resource "aws_ecs_service" "market_maker_book_v2" {
     security_groups  = [aws_security_group.app.id]
     assign_public_ip = false
   }
+}
+
+locals {
+  # EURC-31DEC26 on OnchainBook v3 (market 1), from the v2 book's market 2 at the cutover (2026-12-01)
+  mm_book_v2_market_id = "1"
 }
