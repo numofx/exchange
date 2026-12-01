@@ -5,6 +5,17 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 ~14:20 UTC: both v3 markets enabled (vault; run-sheet step 5); a resume bug fixed in both v3 proposers
+
+- `propose_onchain_book_v3_batch.py book-enable` (all gates: both series open, EURC index 1.089329, cNGN 0.000692,
+  fees as the registry, parity 51; 0 makers, so nothing fills): market 1 MPCVault `41ec24ec-…`, tx
+  `0x1cd4710b…36a5`. The unit then stopped (exit 1, nothing proposed): its custody gate required both markets disabled,
+  so the landed action 0 failed it. Same class in `propose_book_venue_v3.py enable` (its eta, deleted by `enable`).
+  Fixed `8ec5fd8b` (a landed action is not a failed gate; resumed-batch self-tests), both files to `exchange-ops`
+  (sha-checked), `systemctl reset-failed`, rerun: action 0 skipped as landed; market 2 MPCVault `1bb9fd4b-…`, tx
+  `0x033744d6…8ef0`. Read back: `markets(1).enabled`, `markets(2).enabled` both 1.
+- **Next:** the makers' allowances (step 6, owner); Thu 2026-12-03 14:05 UTC custodian `enable`, then the cutover.
+
 ## 2026-12-01 14:09–14:14 UTC: v3 indexer deployed (markets 263f260b, ECS; run-sheet step 4)
 
 - **Image** `markets:263f260bc7a6` (build-and-push.sh at `263f260b`): the three v3 commits since `f52cc949` only (order

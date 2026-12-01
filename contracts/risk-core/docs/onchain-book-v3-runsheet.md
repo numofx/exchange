@@ -2,9 +2,10 @@
 
 Prepared 2026-12-01. Each step that sends is its own go-ahead.
 
-**Status 2026-12-01 ~14:05 UTC:** steps 1–3 done. Book `0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1` (block
-64,710,358); setup landed; take module allows it; custodian queued, **unlocks Thu 2026-12-03 14:05 UTC**
-(`OPS_BOX_CHANGES.md`).
+**Status 2026-12-01 ~14:20 UTC:** steps 1–5 done. Book `0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1` (block
+64,710,358); setup landed; take module allows it; custodian queued, **unlocks Thu 2026-12-03 14:05 UTC**; markets 263f260b
+index it; both markets enabled, no maker yet (`OPS_BOX_CHANGES.md`). Next: step 6 (makers' allowances), then 7 and 8 on
+Thursday.
 
 ## Decided (owner, 2026-12-01)
 
