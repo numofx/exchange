@@ -15,8 +15,20 @@ the only place the box's real state is written down. Newest first.
   numo-future-feeds-v2@cngn-30nov26` (its env file is unchanged).
 - **Owner's decision:** cNGN-31DEC26's keeper inherits `forward_relayer_key_v2_cngn` (`0x3ACe…763f`, 0.000857 ETH):
   no new secret, one key per live instance, as EURC-31DEC26 is planned to inherit `forward_relayer_key_v3_eurc`.
-  `future-feeds-v2-cngn-31dec26.env` points at it. **Next:** top it up (~0.003 ETH, the owner's transfer), list the
-  series (C3), install the keeper with `DRY_RUN=true`.
+  `future-feeds-v2-cngn-31dec26.env` points at it.
+- **Topped up** (owner, over SSM as before): 0.003 ETH from the EURC-30NOV26 relayer `0x0AbA…12e5` (its keeper
+  still posts Data Streams reports; 0.00557 before) to `0x3ACe…763f`: tx
+  `0xc96743d7b596038d8a7c7277d76582e4f4700739cb7ec0048251101180a0ab51`, block 64,539,036; read back 0.003857 ETH.
+- **Changed:** `/home/ec2-user/exchange-ops/contracts/risk-core/scripts/ops/propose_margin_engine_v2_batch.py` replaced
+  with `origin/main`'s (`git fetch origin main` in exchange-ops, refs only, then `git show`; sha256 `2086b352…`, was
+  `748db0f6…`): the box's copy predates `list --expiry` (`ad3a6eba`). Its other local imports differ from the
+  checkout's only in comments. **Undo:** `git -C /home/ec2-user/exchange-ops checkout --
+  contracts/risk-core/scripts/ops/propose_margin_engine_v2_batch.py`.
+- **C3 dry run on the box:** custody, schedule (30.4 d to last trade), series, forward (to 1827634238) and mark passed;
+  initial mark 0.000683797, the carry forward from the index 0.000690520.
+- **Proposed** as transient unit `numo-cngn-31dec26-list`: `future.setContract(1798725600, 1798722000,
+  683797000000000)`, MPCVault `b8064aa2-9250-4fa5-a676-5b89066cb827`, digest `0x5be9ec0d…66fbf`. Awaiting approval.
+- **Next:** install the keeper (`DRY_RUN=true`), read its first forward mark, then live; the markets deploy (C5).
 
 ## 2026-12-01 03:25 UTC: EURC-31DEC26 book market 2 proposed; exchange-ops audited-tx list refreshed; EURC-31DEC26 relayer found empty (SSM)
 
