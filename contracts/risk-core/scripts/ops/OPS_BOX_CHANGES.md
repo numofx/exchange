@@ -5,6 +5,40 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 23:20–23:36 UTC: feeds and keepers on SolidRPC; receipt waits patched in five dists (SSM, box)
+
+- **Why:** the owner: "move feeds and keeper to solidrpc and deploy them", after the venue moved (ECS `b2438c1868f0`,
+  SSM `/numo/exchange/rpc_url` v3). `mainnet.base.org` is load-balanced and served a mined tx before a node had its
+  receipt, which made viem's `waitForTransactionReceipt` throw on a landed tx (fix `fc6a72aa`: `checkReplacement:
+  false`); it also rate-limited (429).
+- **SSM:** `/numo/feeds/rpc_url` v3 `https://mainnet.base.org` -> v4 SolidRPC; `/numo/keeper/rpc_url` v2
+  `https://base-rpc.publicnode.com` -> v3 SolidRPC (the value is `/numo/exchange/rpc_url`'s; the key is in SSM only).
+  Readers: the three feed units (wrapper default prefix `/numo/feeds`), engine keeper v2, the canary's main reads;
+  perp keeper, report-age, the signer balance check and the canary's log scans.
+- **Settlement canary:** SolidRPC refuses `eth_getLogs` over 30,000 blocks, so `check_settlement_canary.py` scans in
+  29,999-block chunks (`2a91d66c`, its self-test's fake now enforces 30,000 and fails at 49,999). Installed from
+  `exchange-ops` `origin/main` (`git fetch`, then `git show`), sha256 `e01ca207…` checked, over `26eede6f…` (= main
+  before the change), kept as `.bak-20261201`.
+- **Receipt fix, five units** (`numo-engine-keeper-v2`, `numo-future-feeds-v2@cngn-31dec26`,
+  `numo-future-feeds-v3@eurc-31dec26`, `numo-perp-feeds`, `numo-perp-keeper`): the two
+  `waitForTransactionReceipt({ hash, timeout: 60_000 })` lines in each running `dist/chain.js` now pass
+  `checkReplacement: false`; nothing else changed (diffed against the backups, `node --check` passed), `src` untouched.
+  - **Found:** the dists in `exchange-keeper-v2`, `exchange-future-v2` and `exchange-feeds` are NOT their checkouts'
+    `tsc` output (box-copied JS: an RPC counter, multicall, `lastAccountId`). A rebuild from `src` would have dropped
+    them: one was made, diffed, and thrown away before any restart. Never `npm run build` in those checkouts.
+  - Each `dist` before the change is `dist.bak-20261201` beside it. **Undo:** copy it back over `dist`, restart.
+- **Restarted** 23:32:45, all active, no restarts. Read back: every unit's `rpc_calls` on `rpc.solidrpc.io`, all 200;
+  EURC keeper posted reports (`0x7c385f3d…`, `0x49b1bf82…`, `0x1f2ba932…`, `0x262a4600…`); perp feeds published the
+  index (`0x42f3d9ff…`, `0xb592810c…`); engine keeper v2 ~250 calls/min, all 200; perp keeper healthy.
+- **Ran by hand:** report-age `success`; signer balance check exit 3 (its low-balance result, as every hour today);
+  settlement canary exit 1, **as before the change**: see below. Its wrapper-backing scan ran on SolidRPC ("backed 1:1").
+- **Undo, SSM:** the two values above back, restart the five units; the canary file `.bak-20261201` back.
+- **Found, not changed:**
+  - the settlement canary has failed every run since **2026-11-30 11:37 UTC** (404 runs) as MISCONFIGURED: watched
+    subaccounts 42 ($0.000019) and 43 ($0.000002) are under its $10 floor. The perp pager is off (2026-11-17), so nothing surfaced it.
+  - EURC-31DEC26 keeper relayer `0x35ee…bDD5` at 0.001631 ETH: **~0.5 days** of posting at 0.0035 ETH/day. The cNGN
+    book maker `0x7b96…bE4d` ~2.2 days, the MM wallet `0x3448…B47B` ~3.5 days.
+
 ## 2026-12-01 ~15:45 UTC: #64 moved from the first custodian to BookCustodian v3 (owner's wallet)
 
 - The owner's wallet `0xeaBca823…fbFcA` (MetaMask, from a local page that only requested the two transactions):
