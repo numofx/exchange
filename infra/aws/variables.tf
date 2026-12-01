@@ -103,7 +103,9 @@ variable "image_markets" {
   # SSM /numo/exchange/rpc_url moved from https://mainnet.base.org to SolidRPC (version 3): the load-balanced public
   # endpoint served mined txs before their receipts and rate-limited getLogs. Rollback is 7bbdebd6bb9b, and the SSM
   # value back to https://mainnet.base.org, in one apply.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:b2438c1868f0"
+  # 2026-12-01: main 5026bac8 (stop losses as acts; migration 000028 run first). Rollback is b2438c1868f0, in one apply
+  # (000028 only adds columns; act stops then stop being read as acts).
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:5026bac883ae"
 }
 
 variable "image_execution" {
@@ -129,7 +131,9 @@ variable "image_execution" {
   # 2026-12-01: main 7bbdebd6 (relays BookCustodian.act on a book). Rollback is 238951251bde, in one apply.
   # 2026-12-01: main b2438c18 (fc6a72aa: receipt waits poll on a lagging node instead of throwing; every relayed
   # custodian call that landed had answered 500), with RPC_URL on SolidRPC as above. Rollback is 7bbdebd6bb9b.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/execution:b2438c1868f0"
+  # 2026-12-01: main 5026bac8 (a reduce-only FillOrKill act, a held stop, may run to 120 days). Rollback is
+  # b2438c1868f0, in one apply.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/execution:5026bac883ae"
 }
 
 variable "secret_backend" {
