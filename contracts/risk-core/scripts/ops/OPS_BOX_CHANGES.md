@@ -5,6 +5,21 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 14:34–14:38 UTC: makers stopped ~4 min for their v3 allowances (run-sheet step 6, done early; ECS, owner)
+
+- **Why stopped:** each maker wallet has one sender, its bot. A first allowance run at ~14:25 raced the live EURC bot
+  (`0x3448…`, a send every ~25 s) for its nonce: dropped, nothing landed (both read 0), the bot unaffected. The script
+  now refuses while either maker service has a task, before reading any key (proved: it refused at 1 1 0).
+- **Stop:** terraform `-var desired_count_market_maker_book_{v2,cngn}=0` (plan: only those two counts), applied
+  14:34:25; both tasks STOPPED by 14:36:03 (`wait-for-rollout.sh`), splines cancelled on SIGTERM (EURC `0x20aa63b3…`,
+  cNGN `0x506aa299…`).
+- **Allowances** (owner ran the script; keys from SSM, checked to own the accounts): #58 → v3 (EURC future, cash, max
+  both ways) `0xabedc73f…8d59` block 64,727,349; #60 → v3 (cNGN future, cash) `0xf5790f34…2011` block 64,727,368.
+  Read back: all four max both ways.
+- **Restart:** plan back to the defaults (only the two counts 0 -> 1), applied 14:37:57; both running and quoting on
+  the **v2** books from 14:38:26 (`/book-depth` serves v2). No repo change: the defaults are 1. Thursday's cutover is
+  now one apply after the custodian enable.
+
 ## 2026-12-01 ~14:20 UTC: both v3 markets enabled (vault; run-sheet step 5); a resume bug fixed in both v3 proposers
 
 - `propose_onchain_book_v3_batch.py book-enable` (all gates: both series open, EURC index 1.089329, cNGN 0.000692,
