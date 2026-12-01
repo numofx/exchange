@@ -5,6 +5,37 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 11:39–12:08 UTC: cNGN-31DEC26 live end to end: markets deploy, keeper live, book market 2, maker #60 moved (C4–C8)
+
+- **C5 markets deploy** (terraform from `main` at `b6eff7d1`, through `with-matcher-mute.sh`): plan read first, the only
+  delta `FUTURE_SERIES` +1 entry (cNGN-31DEC26, 15 bps) on markets and matcher, images unchanged. A first try at 11:38
+  failed on an expired SSO session before touching anything; re-planned with identical deltas, applied 11:39. Old
+  matcher and markets tasks STOPPED (`wait-for-rollout.sh`), matcher heartbeat fresh by 11:43. Read back: `/markets`
+  lists cNGN-31DEC26 (linear, engine v2, 15 bps).
+- **C4 keeper live:** dry-run marks read first (carry 0.000683226 on index 0.000689873 at 11:42; the ratio is 11.8%
+  carry over 30 d). Then `/etc/numo/future-feeds-v2-cngn-31dec26.env` `DRY_RUN=false` (backup `.bak-dryrun`) and
+  restart. First mark tx `0xfbbea2afb0d52843232ce62e68bfefd82faa965bd324a08de27a4233209e35a6` (status 1, block
+  64,675,273): `markPrice` 0.000683178 at 11:43:50. Relayer 0.003856 ETH. The repo's copy says `DRY_RUN=false` and
+  differs from the box's only in its header comment (`6a37f3f4`). **Undo:** restore `.bak-dryrun`, restart.
+- **Changed:** `exchange-ops`'s `propose_onchain_book_batch.py` replaced with `main`'s `6a37f3f4` (sha256 `9729b150…`,
+  `git fetch` refs only, then `git show`): a further market's label hard-coded EURC, so the cNGN enable read "opens
+  EURC-31DEC26" (calldata unaffected). **Undo:** `git -C /home/ec2-user/exchange-ops checkout --
+  contracts/risk-core/scripts/ops/propose_onchain_book_batch.py`. Found: `--self-test` cannot run in `exchange-ops`
+  (no `out/`: never `forge build` there), so the box's copy is checked only by its gates; not changed.
+- **C6 book market 2** (`--book cngn --market 2 --expiry 1798725600 book-add-market`, unit
+  `numo-onchain-book-cngn-31dec26-add`; all seven gates once `/markets` had the series, the fee gate failing before):
+  `createMarket` MPCVault `2b9ae5f1…`, tx `0x777abe61…ea76`; `setMarketParams(2, …, false)` `a21f4ba5…`, tx
+  `0xaf716b83…e172`; `setSelfPricedTtlCap(2, 60)` `057a51b4…`, tx `0xa8a0af19…2ddb`. Unit exited 0. The unit's python
+  printed nothing until it exited (stdout buffered); the enable unit ran with `PYTHONUNBUFFERED=1`.
+- **Enable** (unit `numo-onchain-book-cngn-31dec26-enable`, six gates): MPCVault `11836175-fb4d-43d3-b71b-6deb149ad9c7`,
+  digest `0x0ce1917f…1f64c`, tx `0x7d629cfb…1f33`: "cNGN-31DEC26 is open on the OnchainBook".
+- **C7/C8 maker #60** (terraform from `main` at `54886e8a`; plan: only `MM_BOOK_MARKET_ID` "1" -> "2" on
+  `market-maker-book-cngn`). Applied ~12:04; old task `872ff8c2…` STOPPED by 12:07:56. The new task (stream
+  `…6c4f37f8`) registered #60 on market 2 itself (`0x52cc60e6…`), preflight ok, self-priced spline at 68,326 ticks
+  (0.00068326). Read back: `makers(2)` = [60]; `quote` with no account fills 3,012 units (3.012 contracts) a side, buy
+  avg 0.000686335, sell 0.000680205, fee ~3.1 USDC. **cNGN-31DEC26 is quoted on the OnchainBook.**
+- **Next:** C9 canary take through custody and the tape (owner's go-ahead), with EURC's.
+
 ## 2026-12-01 10:20 UTC: cNGN-31DEC26 listed (C3); its keeper installed in dry run (C4, first half) (SSM)
 
 - **Listed:** the owner approved MPCVault `b8064aa2-…` after the proposer's 30-minute wait (`numo-cngn-31dec26-list`
