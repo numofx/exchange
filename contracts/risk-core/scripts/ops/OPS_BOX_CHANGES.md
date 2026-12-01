@@ -17,6 +17,10 @@ the only place the box's real state is written down. Newest first.
   `systemctl enable --now numo-future-feeds-v3@eurc-30nov26` (env unchanged).
 - **Read back:** `numo-future-feeds-v3@eurc-31dec26` posted at 12:36:49 and 12:37:23 (~34 s apart, inside the
   adapter's 60 s). Its relayer `0x35ee…bDD5` (0.00292 ETH) now carries the whole burn: **~20 h of runway.**
+- **Swept** (owner ran it from the laptop; key `/numo/feeds/forward_relayer_key_v3_eurc` read from SSM, checked to
+  derive to `0x0AbA…12e5`, never printed): 0.001293830 ETH to the cNGN book maker `0x7b96…bE4d`, tx
+  `0x450cb5595548e493564aafe1237f5909af8e347756dc7c29674b8e1290725547`, block 64,692,370. Read back: maker 0.001502 ETH
+  (~1.5-2 days), `0x0AbA` 0.0000299 (retired). **Open:** fresh ETH onto Base for `0x35ee`, `0x7b96` and the MM wallet.
 
 ## 2026-12-01 11:39–12:08 UTC: cNGN-31DEC26 live end to end: markets deploy, keeper live, book market 2, maker #60 moved (C4–C8)
 
