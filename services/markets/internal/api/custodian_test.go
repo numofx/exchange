@@ -306,3 +306,60 @@ func TestCustodianAccountsAreFoundFromEventsAndConfirmedOnChain(t *testing.T) {
 		t.Fatalf("cursor %d, want %d", server.custodian.index.next, rpc.head+1)
 	}
 }
+
+func custodianActBody(over map[string]any) map[string]any {
+	action := map[string]any{
+		"account_id": "70", "module": testCNGNBook, "data": "0x1234",
+		"grants": []map[string]any{
+			{"asset": testCash, "sub_id": "0", "positive": "0", "negative": "50000000000000000"},
+		},
+		"persist": true, "nonce": "9", "deadline": fmt.Sprint(testNow.Unix() + 60),
+	}
+	for k, v := range over {
+		action[k] = v
+	}
+	return map[string]any{"call": "act", "action": action, "signature": testSig}
+}
+
+// A resting order (an `act` on a book) is relayed like a take: policy, the custodian holds the account, then forwarded.
+func TestACustodianActOnAHeldAccountIsForwardedUnchanged(t *testing.T) {
+	chain := &fakeCustodianChain{owners: map[string]string{"70": testWallet}}
+	sub := &fakeCustodianSubmitter{}
+	rec := postCustodian(t, custodianServer(chain, sub, nil), custodianActBody(nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(sub.got) != 1 || sub.got[0].Action == nil || sub.got[0].Action.Module != testCNGNBook || len(sub.got[0].Action.Grants) != 1 {
+		t.Fatalf("forwarded %+v", sub.got)
+	}
+	raw, _ := json.Marshal(sub.got[0])
+	if !strings.Contains(string(raw), `"persist":true`) || !strings.Contains(string(raw), `"negative":"50000000000000000"`) {
+		t.Fatalf("the forwarded act lost fields: %s", raw)
+	}
+	// on an account the custodian does not hold: refused after the one read
+	other := &fakeCustodianChain{owners: map[string]string{}}
+	if rec := postCustodian(t, custodianServer(other, &fakeCustodianSubmitter{}, nil), custodianActBody(nil)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("not held: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCustodianActsBreakingPolicyAreRefusedBeforeAnyChainRead(t *testing.T) {
+	grant := map[string]any{"asset": testCash, "sub_id": "0", "positive": "0", "negative": "1"}
+	for name, body := range map[string]map[string]any{
+		"not a book":       custodianActBody(map[string]any{"module": "0x0000000000000000000000000000000000000bad"}),
+		"data not hex":     custodianActBody(map[string]any{"data": "0xzz"}),
+		"data too long":    custodianActBody(map[string]any{"data": "0x" + strings.Repeat("00", 2049)}),
+		"too many grants":  custodianActBody(map[string]any{"grants": []map[string]any{grant, grant, grant, grant, grant}}),
+		"grant not uint":   custodianActBody(map[string]any{"grants": []map[string]any{{"asset": testCash, "sub_id": "0", "positive": "-1", "negative": "0"}}}),
+		"deadline too far": custodianActBody(map[string]any{"deadline": fmt.Sprint(testNow.Unix() + 601)}),
+		"zero account":     custodianActBody(map[string]any{"account_id": "0"}),
+		"no action":        {"call": "act", "signature": testSig},
+	} {
+		chain := &fakeCustodianChain{owners: map[string]string{"70": testWallet}}
+		sub := &fakeCustodianSubmitter{}
+		rec := postCustodian(t, custodianServer(chain, sub, nil), body)
+		if rec.Code != http.StatusBadRequest || chain.reads != 0 || len(sub.got) != 0 {
+			t.Errorf("%s: status %d, reads %d, forwarded %d: %s", name, rec.Code, chain.reads, len(sub.got), rec.Body.String())
+		}
+	}
+}

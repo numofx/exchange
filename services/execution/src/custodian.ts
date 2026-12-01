@@ -12,6 +12,9 @@ import { z } from 'zod';
 export const custodianAbi = parseAbi([
   'struct Take { uint256 accountId; address book; uint256 marketId; bool isBuy; uint256 amount; uint256 limitPrice; uint256 minFill; uint256 maxFee; uint64 deadline; uint16 maxLevels; bool reduceOnly; uint256 nonce; }',
   'function take(Take t, bytes signature, bytes reports) returns (uint256 filled, uint256 avgPrice)',
+  'struct Grant { address asset; uint256 subId; uint256 positive; uint256 negative; }',
+  'struct Action { uint256 accountId; address module; bytes data; Grant[] grants; bool persist; uint256 nonce; uint64 deadline; }',
+  'function act(Action x, bytes signature)',
   'function openAccount(address wallet, address manager) returns (uint256 accountId)',
   'function depositWithPermit(uint256 accountId, address asset, uint256 amount, uint256 permitDeadline, uint8 v, bytes32 r, bytes32 s)',
   'function withdrawFor(uint256 accountId, address asset, uint256 amount, uint256 nonce, uint64 deadline, bytes signature)',
@@ -31,6 +34,7 @@ export const custodianAbi = parseAbi([
   'error BC_NotWallet()',
   'error BC_Paused()',
   'error BC_PermitFailed()',
+  'error BC_TooManyGrants()',
   'error BC_ZeroAddress()',
   'error OB_MarketDisabled()',
   'error OB_Expired()',
@@ -40,6 +44,14 @@ export const custodianAbi = parseAbi([
   'error OB_FeeTooHigh()',
   'error OB_BelowMinFill()',
   'error OB_InvalidMarket()',
+  'error OB_OrdersDisabled()',
+  'error OB_InvalidOrder()',
+  'error OB_TooManyOrders()',
+  'error OB_WouldTake()',
+  'error OB_NotReducing()',
+  'error OB_InsufficientMargin()',
+  'error OB_SelfTrade()',
+  'error OB_GasFloor()',
 ]);
 
 /** A call this executor will not relay: it breaks policy or the chain would revert it. No gas spent. */
@@ -54,6 +66,11 @@ export class CustodianRejectedError extends Error {
     this.name = 'CustodianRejectedError';
   }
 }
+
+/** An `act` on a book (place, cancel, change, cancel all) encodes a few hundred bytes; anything far larger is not one. */
+export const MAX_ACT_DATA_BYTES = 2048;
+/** A book order grants on the series and on cash: two. A few more leave room, under the custodian's own 16. */
+export const MAX_ACT_GRANTS = 4;
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'an address');
 const uint = z.string().regex(/^(0|[1-9][0-9]{0,77})$/, 'a decimal unsigned integer');
@@ -80,6 +97,21 @@ export const custodianRequestSchema = z.discriminatedUnion('call', [
     }),
     signature,
     reports: hex.default('0x'),
+  }),
+  z.object({
+    call: z.literal('act'),
+    action: z.object({
+      account_id: uint,
+      module: address,
+      data: hex.refine((v) => v.length <= 2 + 2 * MAX_ACT_DATA_BYTES, `at most ${MAX_ACT_DATA_BYTES} bytes`),
+      grants: z
+        .array(z.object({ asset: address, sub_id: uint, positive: uint, negative: uint }))
+        .max(MAX_ACT_GRANTS),
+      persist: z.boolean(),
+      nonce: uint,
+      deadline: uint,
+    }),
+    signature,
   }),
   z.object({ call: z.literal('open_account'), wallet: address }),
   z.object({
@@ -177,6 +209,33 @@ export function buildCustodianCall(request: CustodianRequest, policy: CustodianP
         nonce: BigInt(t.nonce),
       };
       return { functionName: 'take', args: [take, request.signature, request.reports], accountId: take.accountId };
+    }
+    case 'act': {
+      // A resting order on a book, or its cancel or change: the module must be a book this executor relays takes on.
+      const x = request.action;
+      if (!policy.bookAddresses.some((b) => same(b, x.module))) {
+        throw new CustodianRejectedError(`module ${getAddress(x.module)} is not a book relayed by this executor`);
+      }
+      if (BigInt(x.account_id) === 0n) throw new CustodianRejectedError('account_id must not be 0');
+      deadlineOk(BigInt(x.deadline), now, 'act deadline');
+      if (BigInt(x.deadline) > BigInt(now + MAX_TAKE_DEADLINE_SECONDS)) {
+        throw new CustodianRejectedError(`act deadline is more than ${MAX_TAKE_DEADLINE_SECONDS}s away`);
+      }
+      const action = {
+        accountId: BigInt(x.account_id),
+        module: getAddress(x.module),
+        data: x.data as `0x${string}`,
+        grants: x.grants.map((g) => ({
+          asset: getAddress(g.asset),
+          subId: BigInt(g.sub_id),
+          positive: BigInt(g.positive),
+          negative: BigInt(g.negative),
+        })),
+        persist: x.persist,
+        nonce: BigInt(x.nonce),
+        deadline: BigInt(x.deadline),
+      };
+      return { functionName: 'act', args: [action, request.signature], accountId: action.accountId };
     }
     case 'open_account': {
       if (BigInt(request.wallet) === 0n) throw new CustodianRejectedError('wallet must not be the zero address');

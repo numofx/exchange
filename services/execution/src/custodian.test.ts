@@ -61,6 +61,7 @@ function refused(fn: () => unknown, pattern: RegExp) {
 test('every function and revert in the ABI carries the selector the deployed custodian uses', () => {
   const functions: Record<string, string> = {
     take: '0x9f7d6a55',
+    act: '0x334732ff',
     openAccount: '0xfa15b389',
     depositWithPermit: '0xfdeeb287',
     withdrawFor: '0x46051ef5',
@@ -81,6 +82,7 @@ test('every function and revert in the ABI carries the selector the deployed cus
     BC_NotWallet: '0x65a9e046',
     BC_Paused: '0x88d9cdb4',
     BC_PermitFailed: '0xe3b44afb',
+    BC_TooManyGrants: '0xf57f21fc',
     BC_ZeroAddress: '0xaa06a06d',
   };
   for (const item of custodianAbi) {
@@ -126,6 +128,59 @@ test('a take on an unlisted book, of nothing, at no price, or not for the next m
   refused(() => buildCustodianCall(take({ account_id: '0' }), policy), /account_id/);
   refused(() => buildCustodianCall(take({ deadline: String(NOW - 1) }), policy), /passed/);
   refused(() => buildCustodianCall(take({ deadline: String(NOW + 601) }), policy), /600s/);
+});
+
+const FUTURE = '0xcACEe66ad41fD1472a47D7D5Fe372FFbFac9AA75';
+
+function act(over: Record<string, unknown> = {}): CustodianRequest {
+  return custodianRequestSchema.parse({
+    call: 'act',
+    action: {
+      account_id: '72',
+      module: CNGN_BOOK,
+      data: '0x1234',
+      grants: [
+        { asset: FUTURE, sub_id: '1798725600', positive: '20000000000000000', negative: '0' },
+        { asset: CASH, sub_id: '0', positive: '0', negative: '50000000000000000' },
+      ],
+      persist: true,
+      nonce: '9',
+      deadline: String(NOW + 60),
+      ...over,
+    },
+    signature: SIG,
+  });
+}
+
+test('an act (a resting order, its cancel or change) becomes the custodian Action struct, field for field', () => {
+  const call = buildCustodianCall(act(), policy);
+  assert.equal(call.functionName, 'act');
+  assert.equal(call.accountId, 72n);
+  const [x, sig] = call.args as [Record<string, unknown>, string];
+  assert.deepEqual(x, {
+    accountId: 72n,
+    module: CNGN_BOOK,
+    data: '0x1234',
+    grants: [
+      { asset: FUTURE, subId: 1_798_725_600n, positive: 2n * 10n ** 16n, negative: 0n },
+      { asset: CASH, subId: 0n, positive: 0n, negative: 5n * 10n ** 16n },
+    ],
+    persist: true,
+    nonce: 9n,
+    deadline: BigInt(NOW + 60),
+  });
+  assert.equal(sig, SIG);
+});
+
+test('an act on a module that is not a relayed book, for account 0, or not for the next minutes is refused', () => {
+  refused(() => buildCustodianCall(act({ module: '0x0000000000000000000000000000000000000bad' }), policy), /not a book/);
+  refused(() => buildCustodianCall(act({ account_id: '0' }), policy), /account_id/);
+  refused(() => buildCustodianCall(act({ deadline: String(NOW - 1) }), policy), /passed/);
+  refused(() => buildCustodianCall(act({ deadline: String(NOW + 601) }), policy), /600s/);
+  // more grants than a book order uses, or data far past one, never reach a simulation
+  const grant = { asset: CASH, sub_id: '0', positive: '0', negative: '1' };
+  assert.throws(() => act({ grants: [grant, grant, grant, grant, grant] }));
+  assert.throws(() => act({ data: `0x${'00'.repeat(2049)}` }));
 });
 
 test('a reduce-only take (a stop loss the venue holds) may run to 120 days, and no further', () => {

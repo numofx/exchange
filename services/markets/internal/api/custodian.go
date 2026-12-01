@@ -43,6 +43,7 @@ const (
 type custodianRequest struct {
 	Call           string         `json:"call"`
 	Take           *custodianTake `json:"take,omitempty"`
+	Action         *custodianAct  `json:"action,omitempty"`
 	Signature      string         `json:"signature,omitempty"`
 	Reports        string         `json:"reports,omitempty"`
 	Wallet         string         `json:"wallet,omitempty"`
@@ -73,6 +74,31 @@ type custodianTake struct {
 	ReduceOnly bool   `json:"reduce_only"`
 	Nonce      string `json:"nonce"`
 }
+
+// custodianAct is an `act` on a book: a resting order placed, changed or cancelled, with the grants it persists.
+type custodianAct struct {
+	AccountID string           `json:"account_id"`
+	Module    string           `json:"module"`
+	Data      string           `json:"data"`
+	Grants    []custodianGrant `json:"grants"`
+	Persist   bool             `json:"persist"`
+	Nonce     string           `json:"nonce"`
+	Deadline  string           `json:"deadline"`
+}
+
+type custodianGrant struct {
+	Asset    string `json:"asset"`
+	SubID    string `json:"sub_id"`
+	Positive string `json:"positive"`
+	Negative string `json:"negative"`
+}
+
+const (
+	// A book act (place, cancel, change, cancel all) encodes a few hundred bytes; execution-service allows 2,048
+	custodianActMaxDataBytes = 2048
+	// A book order grants on the series and on cash; execution-service allows four
+	custodianActMaxGrants = 4
+)
 
 type custodianChain interface {
 	ethCall(ctx context.Context, to string, data string) (string, error)
@@ -271,6 +297,47 @@ func (svc *custodianService) validate(req custodianRequest) (string, error) {
 	}
 
 	switch req.Call {
+	case "act":
+		x := req.Action
+		if x == nil {
+			return "", errors.New("action is required")
+		}
+		if !containsFold(svc.books, strings.TrimSpace(x.Module)) {
+			return "", fmt.Errorf("module %s is not a book traded through the custodian", x.Module)
+		}
+		if !isHex(x.Data) || len(strings.TrimPrefix(x.Data, "0x")) > 2*custodianActMaxDataBytes {
+			return "", fmt.Errorf("action.data must be hex of at most %d bytes", custodianActMaxDataBytes)
+		}
+		if len(x.Grants) > custodianActMaxGrants {
+			return "", fmt.Errorf("action.grants: at most %d", custodianActMaxGrants)
+		}
+		for _, g := range x.Grants {
+			if !isHexAddress(g.Asset) {
+				return "", errors.New("action.grants: asset must be an address")
+			}
+			for _, f := range []struct{ name, value string }{{"sub_id", g.SubID}, {"positive", g.Positive}, {"negative", g.Negative}} {
+				if _, err := uintField("action.grants."+f.name, f.value); err != nil {
+					return "", err
+				}
+			}
+		}
+		if _, err := uintField("action.nonce", x.Nonce); err != nil {
+			return "", err
+		}
+		if err := deadline("action.deadline", x.Deadline, 600); err != nil {
+			return "", err
+		}
+		if err := signature(); err != nil {
+			return "", err
+		}
+		id, err := parseUint256Decimal("action.account_id", x.AccountID)
+		if err != nil {
+			return "", err
+		}
+		if id.Sign() == 0 {
+			return "", errors.New("action.account_id must not be 0")
+		}
+		return id.String(), nil
 	case "take":
 		t := req.Take
 		if t == nil {
