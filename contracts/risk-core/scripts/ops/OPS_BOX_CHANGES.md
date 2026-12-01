@@ -34,7 +34,17 @@ the only place the box's real state is written down. Newest first.
   `…6c4f37f8`) registered #60 on market 2 itself (`0x52cc60e6…`), preflight ok, self-priced spline at 68,326 ticks
   (0.00068326). Read back: `makers(2)` = [60]; `quote` with no account fills 3,012 units (3.012 contracts) a side, buy
   avg 0.000686335, sell 0.000680205, fee ~3.1 USDC. **cNGN-31DEC26 is quoted on the OnchainBook.**
-- **Next:** C9 canary take through custody and the tape (owner's go-ahead), with EURC's.
+- **C9/E8 canary** (owner ran it from the laptop, ~12:25 UTC; the taker key `/numo/deploy/onchain_book_taker_key`
+  read from SSM into the environment only, checked to derive to `0x3Fdf…a914`): #57 took 5 lots and back on market 2
+  of both books, no reports, each leg simulated just before sending. Direct takes on the books, as the 30NOV26
+  canaries; a take through BookCustodian was not part of it.
+  - cNGN buy `0xe81a9528…6b07` (block 64,686,303, 1,042,411 gas) at 0.00068433; sell `0x55c8305a…aa80` (64,686,330,
+    798,884) at 0.00068232;
+  - EURC buy `0x5913b702…6e9a` (64,686,355, 1,093,682) at 1.094218; sell `0x74c2ce7d…e026` (64,686,386, 824,203) at
+    1.092463;
+  - after: #57, #60 and #58 flat on both 31DEC26 series; #57 cash 49.919493 (−0.034538: spread and fees on both);
+  - **on the tape:** all four `source: book`, under cNGN-31DEC26 and EURC-31DEC26, with their hashes.
+- **The roll is done:** both 31DEC26 series listed, keepers live, on `/markets`, quoted on their books, canaried.
 
 ## 2026-12-01 10:20 UTC: cNGN-31DEC26 listed (C3); its keeper installed in dry run (C4, first half) (SSM)
 
