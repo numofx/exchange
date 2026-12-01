@@ -92,7 +92,10 @@ variable "image_markets" {
   # 2026-12-01: main 263f260b (OnchainBook v3: the order indexer and migration 000026 book_orders, GET /book-orders,
   # /book-depth resting levels and the one-enabled-market rule; with onchain_book_v3_address). Rollback is f52cc9490002
   # with onchain_book_v3_address = "", in one apply (000026's tables stay, unread).
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:263f260bc7a6"
+  # 2026-12-01: main 23895125 (stop losses: migration 000027 custodian_stops, POST/GET /custodian/stops and
+  # /custodian/stops/cancel, the stop watcher; migration run first). Rollback is 263f260bc7a6, in one apply (000027
+  # only adds; armed stops stop being watched).
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:238951251bde"
 }
 
 variable "image_execution" {
@@ -113,7 +116,9 @@ variable "image_execution" {
   # market_id). Rollback is adef99f11bb8, in one apply.
   # 2026-11-19: main f52cc949 (BookCustodian relay: POST /custodian on both, GET /custodian/accounts on the API;
   # CUSTODIAN_* env). Rollback is 22fe88df57b1 with custodian_address = "", in one apply.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/execution:f52cc9490002"
+  # 2026-12-01: main 23895125 (a reduce-only custodian take may run to 120 days: held stop losses). Rollback is
+  # f52cc9490002, in one apply.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/execution:238951251bde"
 }
 
 variable "secret_backend" {
