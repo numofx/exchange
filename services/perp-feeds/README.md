@@ -188,6 +188,14 @@ USDC-cNGN-30NOV26 keeps its unit and code path, unchanged, until it settles. Wha
 - **Carry.** The forward without a book is `index / (1 + CARRY × τ)`, as the v2 deploy script listed
   it. `CARRY` is signed: positive for cNGN (a forward discount, a negative diff), negative for EURC
   (a premium). v1 refuses a negative one.
+  For cNGN it can come from published bills instead of a hand-set constant: `pnpm carry-rate`
+  (`scripts/carry-rate.ts`, `src/carry-rate.ts`) reads the CBN's latest 91-day NTB stop rate
+  (`https://www.cbn.gov.ng/api/GetAllSecuritiesNTB`) and FRED's DTB3, converts each discount rate to a
+  yield, and prints the simple carry over 91 days that the formula above needs. It refuses a print
+  older than 35 days (NGN) or 7 (US), a carry outside 0–40%, and a move over 200 bps from the live
+  value without `--force`. `--write` puts it to `/numo/feeds/carry_cngn`, which the keeper reads
+  instead of the env file's `CARRY` when that sets `CARRY_SSM_NAME=carry_cngn`, at start only. The
+  OnchainBook maker quotes the keeper's forward as its mid, so this one value moves both.
 - **Depth.** A v2 contract is `contractSize` of the base (1,000,000 cNGN), so its notional is
   `contracts × contractSize × price`; `FORWARD_MIN_BOOK_DEPTH_USDC` stays in USDC.
 - **Startup.** It refuses to start when the contract's mark sits nearer the index read the other

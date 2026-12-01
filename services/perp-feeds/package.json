@@ -14,7 +14,8 @@
     "test": "node --import tsx --test --test-concurrency=1 src/**/*.test.ts",
     "start:forward": "node dist/forward-main.js",
     "start:vol": "node dist/vol-main.js",
-    "rehearse:future": "tsx scripts/rehearse-future-fork.ts"
+    "rehearse:future": "tsx scripts/rehearse-future-fork.ts",
+    "carry-rate": "tsx scripts/carry-rate.ts"
   },
   "dependencies": {
     "@numo/kms-signer": "workspace:*",
