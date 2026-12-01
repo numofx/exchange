@@ -85,7 +85,7 @@ resource "aws_ecs_task_definition" "market_maker_book_cngn" {
 
       environment = [
         { name = "MM_BOOK_ADDRESS", value = var.onchain_book_cngn_maker_book },
-        { name = "MM_BOOK_MARKET_ID", value = "1" },
+        { name = "MM_BOOK_MARKET_ID", value = "2" }, # 31DEC26 (market 2), from 30NOV26 at its cutoff (roll, 2026-11-30)
         { name = "MM_BOOK_ACCOUNT_ID", value = var.onchain_book_cngn_maker_account_id },
         { name = "MM_BOOK_REFERENCE_URL", value = "http://127.0.0.1:8787/usd-per-cngn" },
         { name = "MM_BOOK_REFERENCE_MAX_AGE_SECONDS", value = "300" },
