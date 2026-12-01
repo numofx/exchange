@@ -127,6 +127,13 @@ export type CustodianPolicy = {
 
 /** The longest a relayed take's deadline may run: a take is signed for the next minute, never for later. */
 export const MAX_TAKE_DEADLINE_SECONDS = 600;
+/**
+ * A reduce-only take is the one exception: a stop loss is signed when the position is opened and held by the venue
+ * (markets-service, custodian_stops) until its trigger, so its deadline runs to the series' last trade. It can only
+ * shrink a position (BookCustodian cuts it to the position, and reverts BC_NotReducing on none), so a late relay can
+ * close what the wallet asked to close and nothing else.
+ */
+export const MAX_REDUCE_ONLY_DEADLINE_SECONDS = 120 * 86_400;
 const UINT64_MAX = 2n ** 64n - 1n;
 
 export type CustodianCall = { functionName: string; args: readonly unknown[]; accountId?: bigint };
@@ -151,8 +158,9 @@ export function buildCustodianCall(request: CustodianRequest, policy: CustodianP
       if (BigInt(t.amount) === 0n) throw new CustodianRejectedError('take amount must be greater than 0');
       if (BigInt(t.limit_price) === 0n) throw new CustodianRejectedError('limit_price must be greater than 0');
       deadlineOk(BigInt(t.deadline), now, 'take deadline');
-      if (BigInt(t.deadline) > BigInt(now + MAX_TAKE_DEADLINE_SECONDS)) {
-        throw new CustodianRejectedError(`take deadline is more than ${MAX_TAKE_DEADLINE_SECONDS}s away`);
+      const maxAhead = t.reduce_only ? MAX_REDUCE_ONLY_DEADLINE_SECONDS : MAX_TAKE_DEADLINE_SECONDS;
+      if (BigInt(t.deadline) > BigInt(now + maxAhead)) {
+        throw new CustodianRejectedError(`take deadline is more than ${maxAhead}s away`);
       }
       const take = {
         accountId: BigInt(t.account_id),

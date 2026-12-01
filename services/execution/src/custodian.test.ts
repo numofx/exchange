@@ -128,6 +128,15 @@ test('a take on an unlisted book, of nothing, at no price, or not for the next m
   refused(() => buildCustodianCall(take({ deadline: String(NOW + 601) }), policy), /600s/);
 });
 
+test('a reduce-only take (a stop loss the venue holds) may run to 120 days, and no further', () => {
+  const day = 86_400;
+  const call = buildCustodianCall(take({ reduce_only: true, deadline: String(NOW + 120 * day) }), policy);
+  assert.equal((call.args[0] as { reduceOnly: boolean }).reduceOnly, true);
+  refused(() => buildCustodianCall(take({ reduce_only: true, deadline: String(NOW + 120 * day + 1) }), policy), /10368000s/);
+  // the exception is reduce-only's alone: an opening take keeps the 600s bound
+  refused(() => buildCustodianCall(take({ reduce_only: false, deadline: String(NOW + 30 * day) }), policy), /600s/);
+});
+
 test('openAccount always uses the configured manager, never one the caller names', () => {
   const call = buildCustodianCall(custodianRequestSchema.parse({ call: 'open_account', wallet: WALLET }), policy);
   assert.deepEqual(call.args, [WALLET, ENGINE]);

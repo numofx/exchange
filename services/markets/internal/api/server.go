@@ -44,6 +44,9 @@ type Server struct {
 	bookTakes   *bookTakeService
 	custodian   *custodianService
 	bookDepth   *bookDepthService
+	// custodianStops holds stop losses on custodian accounts and fires them; nil without the custodian, the book
+	// quote or a database.
+	custodianStops *custodianStopService
 	// deposits serves POST /deposits; nil unless DEPOSITS_ENABLED and fully configured, and the endpoint answers 503.
 	deposits *depositService
 	// perp reads cNGN-PERP's chain state for /markets and /positions; nil without a perp.
@@ -257,18 +260,22 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, registry *instruments.Regi
 	}
 
 	signatures := newSignatureChecker(cfg)
+	custodian := newCustodianService(cfg)
+	bookDepth := newBookDepthService(bookDepthChain(cfg), cfg.BookTakeBooks)
 
 	return &Server{
-		cfg:          cfg,
-		pool:         pool,
-		orders:       orders.NewRepository(pool),
-		instruments:  registry,
-		custody:      newCustodyChecker(cfg),
-		signatures:   signatures,
-		withdrawals:  newWithdrawalService(cfg, signatures),
-		bookTakes:    newBookTakeService(cfg, signatures),
-		custodian:    newCustodianService(cfg),
-		bookDepth:    newBookDepthService(bookDepthChain(cfg), cfg.BookTakeBooks),
+		cfg:         cfg,
+		pool:        pool,
+		orders:      orders.NewRepository(pool),
+		instruments: registry,
+		custody:     newCustodyChecker(cfg),
+		signatures:  signatures,
+		withdrawals: newWithdrawalService(cfg, signatures),
+		bookTakes:   newBookTakeService(cfg, signatures),
+		custodian:   custodian,
+		bookDepth:   bookDepth,
+		custodianStops: newCustodianStopService(custodian, cfg.ChainID, cfg.ChainRPCURL, cfg.MatchingAddress, pool,
+			bookDepth),
 		deposits:     newDepositService(cfg, signatures, pool),
 		perp:         newPerpStateReader(cfg),
 		futureSeries: newFutureSeriesReaders(cfg, registry),
@@ -320,6 +327,11 @@ func (s *Server) Run(ctx context.Context) error {
 	// The custodian's account index, rebuilt in the background: GET /custodian/accounts answers 503 until it is.
 	if s.custodian != nil {
 		go s.custodian.index.run(hubCtx)
+	}
+	// Stop losses: armed stops are watched against the books and relayed at their triggers.
+	slog.Info("custodian_stops_config", "enabled", s.custodianStops != nil)
+	if s.custodianStops != nil {
+		go s.custodianStops.run(hubCtx)
 	}
 
 	s.logRegisteredMarkets()
