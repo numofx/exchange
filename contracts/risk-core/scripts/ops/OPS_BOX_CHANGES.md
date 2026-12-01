@@ -5,6 +5,19 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 04:10 UTC: cNGN-30NOV26 keeper stopped and disabled; its relayer goes to cNGN-31DEC26 (SSM)
+
+- **Why:** the series is done. Its journal: fixed 2026-11-30 14:01 (tx `0x2ab87517…`), closed out #39, #41, #45, #46,
+  #53 and #47, then `closed-out` at 14:03:32. Since then only `expiry-tick-error: HTTP request failed` (429s from
+  mainnet.base.org) on a finished expiry, adding to the box's rate-limit load. On chain the series reads settled.
+- **Changed:** `systemctl disable --now numo-future-feeds-v2@cngn-30nov26` (the wants symlink removed); read back
+  inactive / disabled; the two EURC keepers still running. **Undo:** `systemctl enable --now
+  numo-future-feeds-v2@cngn-30nov26` (its env file is unchanged).
+- **Owner's decision:** cNGN-31DEC26's keeper inherits `forward_relayer_key_v2_cngn` (`0x3ACe…763f`, 0.000857 ETH):
+  no new secret, one key per live instance, as EURC-31DEC26 is planned to inherit `forward_relayer_key_v3_eurc`.
+  `future-feeds-v2-cngn-31dec26.env` points at it. **Next:** top it up (~0.003 ETH, the owner's transfer), list the
+  series (C3), install the keeper with `DRY_RUN=true`.
+
 ## 2026-12-01 03:25 UTC: EURC-31DEC26 book market 2 proposed; exchange-ops audited-tx list refreshed; EURC-31DEC26 relayer found empty (SSM)
 
 - **Found (read only, SSM):** `numo-future-feeds-v3@eurc-31dec26` runs, but every forward push since 2026-11-29 09:08
