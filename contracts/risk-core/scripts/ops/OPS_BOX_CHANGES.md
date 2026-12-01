@@ -5,6 +5,14 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 ~15:45 UTC: #64 moved from the first custodian to BookCustodian v3 (owner's wallet)
+
+- The owner's wallet `0xeaBca823…fbFcA` (MetaMask, from a local page that only requested the two transactions):
+  `exit(64)` on the first custodian `0xD8EB…dfd6`, then SubAccounts `safeTransferFrom(wallet, 0x082e…062C, 64)`.
+- **Read back:** #64 owned by the new custodian, `accountOwner(64)` the wallet there and zero on the first; cash
+  31.845204 USDC; `/custodian/accounts?wallet=0xeaBca823…` lists 64 on the new custodian.
+- The first custodian now holds six empty accounts and nothing else.
+
 ## 2026-12-01 ~15:32 UTC: OnchainBook v3 canary on mainnet (owner ran it; run-sheet step 11)
 
 - From #57 (taker key `/numo/deploy/onchain_book_taker_key`, no bot on it), each send simulated first: allowances to
