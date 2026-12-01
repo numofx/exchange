@@ -285,7 +285,29 @@ def gate_parity(chain: Chain, d: dict, vault: str, attached: bool, market: bool 
   a = lambda to, name, *args: "0x" + chain.call(to, selector(name) + "".join(args))[24:64]  # noqa: E731
   mk = lambda field: market_word(chain, d, field)  # noqa: E731
   addr = lambda field: "0x" + format(mk(field), "040x")  # noqa: E731
-  pairs: list[tuple[str, object, object]] = [
+  pairs = book_pairs(chain, d)
+  if market:
+    pairs += market_pairs(chain, d, w, mk, addr)
+  pairs.append(owner_pair(chain, d, vault, attached))
+  bad = v1p.parity_mismatches(pairs)
+  if bad:
+    return Gate("parity", False, f"{len(bad)} setting(s) differ from the deploy: " + "; ".join(bad[:4]))
+  return Gate("parity", True, f"all {len(pairs)} settings as deployed; deployer {d['deployer']} has sent nothing unaudited since")
+
+
+def owner_pair(chain: Chain, d: dict, vault: str, attached: bool) -> tuple[str, object, object]:
+  a = lambda name: "0x" + chain.call(d["book"], selector(name))[24:64]  # noqa: E731
+  holder = a("owner").lower() if attached else (a("owner").lower(), a("pendingOwner").lower())
+  return ("the book is the vault's" if attached else "the book is nominated to the vault",
+          holder == vault.lower() if attached else vault.lower() in holder, True)
+
+
+def book_pairs(chain: Chain, d: dict) -> list[tuple[str, object, object]]:
+  """The book-wide settings the deploy made (no market's). The router from v2 on."""
+  book = d["book"]
+  w = lambda to, name, *args: chain.word(to, selector(name) + "".join(args))  # noqa: E731
+  a = lambda to, name, *args: "0x" + chain.call(to, selector(name) + "".join(args))[24:64]  # noqa: E731
+  return [
     ("book subAccounts", a(book, "subAccounts"), d["subAccounts"]),
     ("book cash", a(book, "cash"), d["cash"]),
     ("book fee account", w(book, "feeRecipient"), int(d["feeRecipient"])),
@@ -297,19 +319,10 @@ def gate_parity(chain: Chain, d: dict, vault: str, attached: bool, market: bool 
     ("engine fee-bypasses the book", w(d["manager"], "feeBypassedCaller", word_address(book)), 0),
     *([("router's book", a(d["router"], "book"), book),
        ("router's cash", a(d["router"], "cash"), d["cash"]),
-       ("router's SubAccounts", a(d["router"], "subAccounts"), d["subAccounts"])] if version_of(d) == 2 else []),
+       ("router's SubAccounts", a(d["router"], "subAccounts"), d["subAccounts"])] if version_of(d) >= 2 else []),
     ("deployer transactions since the deploy, unaudited",
      v2p.unaudited_deployer_txs(chain.url, d["deployer"], int(d["deployerNonce"])), 0),
   ]
-  if market:
-    pairs += market_pairs(chain, d, w, mk, addr)
-  holder = a(book, "owner").lower() if attached else (a(book, "owner").lower(), a(book, "pendingOwner").lower())
-  pairs.append(("the book is the vault's" if attached else "the book is nominated to the vault",
-                holder == vault.lower() if attached else vault.lower() in holder, True))
-  bad = v1p.parity_mismatches(pairs)
-  if bad:
-    return Gate("parity", False, f"{len(bad)} setting(s) differ from the deploy: " + "; ".join(bad[:4]))
-  return Gate("parity", True, f"all {len(pairs)} settings as deployed; deployer {d['deployer']} has sent nothing unaudited since")
 
 
 def market_pairs(chain: Chain, d: dict, w, mk, addr) -> list[tuple[str, object, object]]:
@@ -331,7 +344,7 @@ def market_pairs(chain: Chain, d: dict, w, mk, addr) -> list[tuple[str, object, 
     ("market ttl cap", mk("maxTtl"), int(d["maxTtl"])),
     ("market makers cap", mk("maxMakers"), int(d["maxMakers"])),
     *([("book self-priced ttl cap", w(book, "maxSelfPricedTtl", word_uint(BOOK_MARKET)), int(d["selfPricedTtlCap"]))]
-      if version_of(d) == 2 else []),
+      if version_of(d) >= 2 else []),
     # adapter-less: the index the market is tied to (OnchainBook.indexFeedOf), the future's
     *([("market index feed", a(book, "indexFeedOf", word_uint(BOOK_MARKET)), d["indexFeed"]),
        ("the future's index", a(d["future"], "indexFeed"), d["indexFeed"])] if BOOK is BOOKS["cngn"] else []),
