@@ -394,6 +394,18 @@ variable "future_series" {
     contract_size   = "1000"
     amount_scale    = "1000000000000000" # 1 EURC: 1e18 per 1,000 EURC contract
     taker_fee_bps   = 5
+    }, {
+    # cNGN-31DEC26 (30nov26-roll-checklist.md C5; decisions C-a..C-d, owner 2026-11-21): expiry Thu 2026-12-31 14:00
+    # UTC, last trade 13:00, on the v2 cNGN future as 30NOV26. Its book is market 2 on the cNGN OnchainBook (C6). Listed
+    # on chain by C3 (propose_margin_engine_v2_batch.py list --expiry 1798725600); this entry goes out with that.
+    asset_address   = "0xcACEe66ad41fD1472a47D7D5Fe372FFbFac9AA75"
+    expiry          = 1798725600
+    manager_address = "0x0705219a1594d5Fc5dC2573da4082cAf3e1B0950"
+    kind            = "linear"
+    base_asset      = "cNGN"
+    contract_size   = "1000000"
+    amount_scale    = "1000000000000000" # 1,000 cNGN: 1e18 per 1,000,000 cNGN contract
+    taker_fee_bps   = 15                 # C-c, as 30NOV26
   }]
 
   validation {
