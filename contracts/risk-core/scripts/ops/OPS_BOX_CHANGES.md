@@ -5,6 +5,19 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 ~15:25 UTC: the v2 books retired (vault; run-sheet step 10)
+
+- `propose_book_venue_v3.py retire` (gate fixed first, `5d3029bd`: it read the first custodian, whose v3 queue is moot;
+  now the app's, BOOK_CUSTODIAN_V3.json; on the box sha-checked). Gates: custody, v3 live and quoted, `/book-depth` on
+  v3, the app's custodian and the take module allow v3. Six actions, each approved by the owner (unit
+  `numo-book-venue-v3-retire`, "retire: done"): EURC v2 book `setMarketParams(2, …, false)` `0xdbb8c0a3…`; cNGN book
+  `setMarketParams(2, …, false)` `0xf9c368fe…`; take module `setBookAllowed(0x83C5…, false)` `0xfdc63a48…`; first
+  custodian `disallow(Book, 0x83C5…)` `0xd7f329a8…`; take module `setBookAllowed(0x5a35…, false)` `0x0a6c0ea7…`;
+  first custodian `disallow(Book, 0x5a35…)` `0x72049db7…`.
+- **Read back:** both v2 31DEC26 markets disabled; neither v2 book allowed on the take module or either custodian; v3
+  both markets enabled, allowed on the take module and the new custodian. Their 30NOV26 markets (1) read enabled but
+  are past last trade: the books refuse them.
+
 ## 2026-12-01 14:56–15:11 UTC: BookCustodian v3 deployed and made the app's custodian (owner; ECS, Vercel)
 
 - **Why:** the owner would not wait out the first custodian's 48 h queue for v3 (contract constant; no admin path). A

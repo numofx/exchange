@@ -4,8 +4,7 @@ Prepared 2026-12-01. Each step that sends is its own go-ahead.
 
 **Status 2026-12-01 15:11 UTC: LIVE.** Both makers quote v3 (EURC market 1, cNGN market 2); the app routes there;
 custody users trade through BookCustodian v3 `0x082e…062C` (v3 allowed from its constructor, owner's choice not to
-wait out the first custodian's queue). Remaining: 10 (retire the v2 books; its custodian gate now reads the new
-custodian), 11 (canaries), 12.
+wait out the first custodian's queue). The v2 books retired ~15:25 (step 10). Remaining: 11 (canaries), 12.
 
 ## Decided (owner, 2026-12-01)
 
