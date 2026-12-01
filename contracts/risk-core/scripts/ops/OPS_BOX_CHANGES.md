@@ -35,7 +35,13 @@ the only place the box's real state is written down. Newest first.
   Proposed as transient unit `numo-onchain-book-eurc-31dec26-enable`: `setMarketParams(2, …, enabled = true)`,
   MPCVault `b43799f2-67ad-4aa9-bef5-32d6c4c3c677`, digest `0x960ee3ae…a7cceb`, approved by the owner; the unit exited
   0 ("EURC-31DEC26 is open on the OnchainBook"). Read back: `markets(2).enabled` true. No maker yet: takes fill nothing.
-- **Next:** fund the 31DEC26 relayer (still 0.000000187 ETH after the enable); then the maker move (`MM_BOOK_MARKET_ID`
+- **Funded** (owner ran it from the laptop over SSM, 2026-12-01 ~03:44 UTC): 0.003 ETH from the EURC-30NOV26 relayer
+  `0x0AbAac33E5ab7E62dED100Be465032A3636b12e5` (`forward_relayer_key_v3_eurc`, its series settled; 0.00864 before) to
+  the 31DEC26 relayer `0x35eeBd8E…bDD5`: tx `0x98bfddd3e575af89cc9526be71dda98b0f8f790a7a9cab97734d97a320a3b138`, block
+  64,531,533. The key was read from SSM into the command only and checked to derive to `0x0AbA…12e5` before sending.
+  Read back: the keeper's next push landed; `getForwardPrice(1798729200)` 1.091235 (confidence 1), the series' mark
+  updated at 1796096691; ~0.0000009 ETH a push.
+- **Next:** the maker move (`MM_BOOK_MARKET_ID`
   2 in `market-maker-book-v2.tf`, its reference market stays 2: the engine's EUR market) and a canary take.
 
 ## 2026-11-21 ~20:45 UTC: #56's 149.986606 USDC moved to #58 (cast send from a laptop, MM wallet 0x3448…B47B; not the ops box)
