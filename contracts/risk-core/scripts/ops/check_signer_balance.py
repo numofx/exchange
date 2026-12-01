@@ -39,25 +39,27 @@ from pathlib import Path
 # 58,249,850 (2026-11-15 14:45 to 2026-11-16 14:45 UTC); the v3 relayer over 05:41-09:01 UTC on 2026-11-16, while it
 # still posted. Each is rounded UP: the burn is the runway's denominator, so an understated one silently shortens
 # every warning (the feed signer's first 0.0004 was 3x optimistic and the wallet emptied twice). Re-measure when a
-# cadence changes. The v3 canary relayer (0x35ee...bDD5) is left out: its keeper is disabled.
+# cadence changes.
 WALLETS: list[tuple[str, str, float]] = [
   ("feed signer", "0xC9F1FfdEd29f7051538ad3a72729C3d07F920FDc", 0.0012),  # 0.00063/day measured; 2026-09-09's 0.0012 kept
   # vol relayer 0xE5b8…ae6de (v1 forward's key): off since 2026-11-19, numo-vol-feeds disabled with options retired;
   # 0.0019 ETH swept to the executor.
   # forward relayer v2 EURC 0xEEa4…5321: off since 2026-11-17, its keeper stopped (the v2 series retired, OI 0).
   ("forward relayer v2 cNGN", "0x3ACeFDe146161D1b9ca2fdB8a3B38122818d763f", 0.00005),  # 0.000020/day, 46 tx
-  ("EURC v3 keeper relayer", "0x0AbAac33E5ab7E62dED100Be465032A3636b12e5", 0.0035),  # 0.0029/day, ~2,700 tx
+  # EURC-30NOV26's keeper relayer 0x0AbA…12e5: off since 2026-12-01 12:36 UTC (series settled, keeper disabled), swept
+  # to the cNGN book maker the same day.
   # EURC-31DEC26's keeper (live 2026-11-19), the same work as 30NOV26's: 0.0029/day re-measured 2026-11-19 over 24 h
   # (2,757 tx), so the same rate. Both post the shared adapter's reports until 30NOV26's keeper stops.
+  # Since 2026-12-01 12:36 it is the only poster of the shared adapter's reports (STREAMS_REFRESH_S 30): 0.0035/day,
+  # as measured on 30NOV26's relayer doing the same work (0.00257 -> 0.00133 ETH, 04:10-12:35 UTC that day).
   ("EURC-31DEC26 keeper relayer", "0x35eeBd8E94F9c4a6b13EBa9fD676f7d0fDa8bDD5", 0.0035),
   # The MM wallet, as owner of both OnchainBook makers. v1 (#56, pegged): up to ~100 updateSplines a day, 0.000042.
   # v2 (#58, self-priced, from 2026-11-17), at the 50-tick reprice and the full ladder: nonce and balance at Base blocks
   # 58,761,126 and 58,825,377 (19:10 to 22:44 UTC), 551 sends (~3,700 a day, nearly all ~25 s refreshes), 0.000243 ETH,
   # L1 fee included: 0.00163/day. Rounded up to 0.002: warns under 0.014 ETH, pages under 0.004. mm-bot signs off chain.
   ("OnchainBook makers (MM wallet)", "0x3448ac0A3283951A2AFD5B3A582329ECA43CB47B", 0.002),
-  # The cNGN book maker's own wallet (2026-11-18), at 60 s / 50 s: ~1,700 sends a day at the MM wallet's measured
-  # 0.00000044 ETH a send is ~0.00075/day. ESTIMATED, not yet measured: rounded up to 0.001. Re-measure a day after it
-  # goes live. Funded 0.01 ETH, so it warns within a few days, before the 30 Nov cutoff: top it up then.
+  # The cNGN book maker's own wallet (2026-11-18), at 60 s / 50 s. Measured 2026-12-01: 0.01 ETH funded 2026-11-18 to
+  # 0.000211 on 2026-12-01 12:35 UTC, ~0.00073/day; 0.001 kept, rounded up.
   ("cNGN OnchainBook maker", "0x7b96cFc1C909318Ed55F50ABD7D2EFC52f1eBE4d", 0.001),
   # The vault no longer marks (6 tx/day, 0.0000014 ETH/day), but a dry vault cannot approve a batch at all.
   ("vault", "0x1dcA42ab54Bd3862853A821F84B29BF65245F435", 0.00001),
@@ -200,7 +202,11 @@ def exit_code(low: bool, critical: bool) -> int:
 def self_test() -> int:
   assert all(addr.startswith("0x") and len(addr) == 42 and burn > 0 for _, addr, burn in WALLETS)
   assert len({addr.lower() for _, addr, _ in WALLETS}) == len(WALLETS), "a wallet listed twice"
-  assert "0x0AbAac33E5ab7E62dED100Be465032A3636b12e5" in [a for _, a, _ in WALLETS], "the EURC v3 relayer is watched"
+  # each live keeper's relayer is watched (the EURC reports' poster and the cNGN forward), and no retired one
+  watched = [a for _, a, _ in WALLETS]
+  assert "0x35eeBd8E94F9c4a6b13EBa9fD676f7d0fDa8bDD5" in watched, "the EURC-31DEC26 relayer (reports) is watched"
+  assert "0x3ACeFDe146161D1b9ca2fdB8a3B38122818d763f" in watched, "the cNGN-31DEC26 relayer is watched"
+  assert "0x0AbAac33E5ab7E62dED100Be465032A3636b12e5" not in watched, "EURC-30NOV26's relayer is retired"
   # 2026-11-16: the v3 relayer at 0.002 ETH had under a day; the threshold must have fired at funding
   assert verdict("v3", "0x" + "0" * 40, 0.002, 0.0035, 7.0) is not None
   assert verdict("x", "0x" + "0" * 40, 0.0084, 0.0012, 7.0) is None, "exactly 7 days is not low"
