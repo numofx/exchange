@@ -5,6 +5,24 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 ~23:45 UTC: settlement canary watches the book makers #60 and #58 (box)
+
+- **Why:** red every run since 2026-11-30 11:37 UTC as MISCONFIGURED: #42 ($0.000019) and #43 ($0.000002), the
+  matcher's spot makers, were emptied. The owner: "settlement canary need different account to watch."
+- **Chosen:** #60 (cNGN book maker, wallet `0x7b96…`, $2,700.43, holds the cNGN-31DEC26 future, so getMargin reads
+  its feed) and #58 (EURC book maker, MM wallet `0x3448…`, $1,740.11, cash now; reads EURC's feed whenever it holds
+  inventory), both under MarginEngine v2. Measured all accounts 20–75 first: the others holding more than cash (#41,
+  #45 under Matching, #72 a custody user's) can be emptied by their owners.
+- **Changed:** `/etc/systemd/system/numo-settlement-canary.service.d/v2-accounts.conf` `CANARY_ACCOUNTS=42,43` ->
+  `60,58` (comment line updated; kept as `.bak-20261201`), `daemon-reload`. The repo's unit file now says `60,58`
+  (it said `32,34`; the drop-in overrides it on the box).
+- **Read back:** a run by hand: `success`, "ok: subaccount 60 … worth $2,700.43; subaccount 58 … worth $1,740.11;
+  getMargin(60) = 2699.748033; getMargin(58) = 1740.1090…".
+- **Undo:** restore the `.bak-20261201` drop-in, `daemon-reload`.
+- **Found, not changed:** execution's ECS canary watches `39,40` (the stopped matcher future makers, cash only); #40 is
+  $10.33, 33 cents over the $10 floor. The box's `numo-rebalance-check` drop-in still names emptied #42 (unit not on
+  a timer).
+
 ## 2026-12-01 23:20–23:36 UTC: feeds and keepers on SolidRPC; receipt waits patched in five dists (SSM, box)
 
 - **Why:** the owner: "move feeds and keeper to solidrpc and deploy them", after the venue moved (ECS `b2438c1868f0`,
