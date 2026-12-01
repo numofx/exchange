@@ -5,6 +5,20 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 10:20 UTC: cNGN-31DEC26 listed (C3); its keeper installed in dry run (C4, first half) (SSM)
+
+- **Listed:** the owner approved MPCVault `b8064aa2-…` after the proposer's 30-minute wait (`numo-cngn-31dec26-list`
+  exited 1 at 04:41, "not approved within the timeout"; the transient unit is gone). Read back on the cNGN future
+  `0xcACEe66a…AA75`: `futureContracts(1798725600)` listed, last trade 1798722000, mark 0.000683797, listed at 10:19:04.
+- **Installed:** `/etc/numo/future-feeds-v2-cngn-31dec26.env` from `origin/main` in `exchange-ops` (`git fetch`, refs
+  only, then `git show`; sha256 `9fb734b0…` checked, `DRY_RUN=true` asserted; root 0644 like 30NOV26's). The box's
+  30NOV26 env equals the repo's but for `DRY_RUN=false`, so nothing box-only was left behind. Then `systemctl enable
+  --now numo-future-feeds-v2@cngn-31dec26` (the existing template, checkout `exchange-future-v2`). Read back active,
+  enabled; its start line: signer `0xd65F…3650` (KMS), relayer `0x3ACe…763f`, future `0xcACE…AA75` #1798725600, DRY RUN.
+- **No mark yet, as expected:** `minMarkInterval` is 3600 s from the listing's mark, so the first forward tick that
+  signs is ~11:19 UTC. **Undo:** `systemctl disable --now numo-future-feeds-v2@cngn-31dec26`.
+- **Next:** read that first dry-run mark, then `DRY_RUN=false` and restart (the repo's copy to match).
+
 ## 2026-12-01 04:10 UTC: cNGN-30NOV26 keeper stopped and disabled; its relayer goes to cNGN-31DEC26 (SSM)
 
 - **Why:** the series is done. Its journal: fixed 2026-11-30 14:01 (tx `0x2ab87517…`), closed out #39, #41, #45, #46,
