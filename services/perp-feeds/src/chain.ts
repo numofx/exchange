@@ -154,7 +154,8 @@ export function createChain(config: ChainConfig, signer?: LocalAccount, transpor
       return submitOneAtATime(async () => {
         const gas = await gasFor({ address, abi, functionName, args });
         const hash = await wallet.writeContract({ account: relayer, chain, address, abi, functionName, args, gas } as never);
-        const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 });
+        // checkReplacement off: behind a load-balanced RPC viem's replacement check throws on a landed tx (execution/src/receipt.ts)
+        const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000, checkReplacement: false });
         if (receipt.status !== 'success') throw new Error(`${functionName} reverted: ${hash}`);
         noteLanded(receipt.blockNumber);
         return hash;
@@ -173,7 +174,8 @@ export function createChain(config: ChainConfig, signer?: LocalAccount, transpor
           args: [managerData],
           gas,
         });
-        const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 });
+        // checkReplacement off: behind a load-balanced RPC viem's replacement check throws on a landed tx (execution/src/receipt.ts)
+        const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000, checkReplacement: false });
         if (receipt.status !== 'success') throw new Error(`submitData reverted: ${hash}`);
         noteLanded(receipt.blockNumber);
         return hash;

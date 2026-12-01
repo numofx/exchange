@@ -114,7 +114,8 @@ export async function swap(config: Config, clients: Clients, amountIn: bigint, e
         log(`AWAITING_PLACE_ORDER  fee ${formatUnits(p.feeTokenAmount, TOKEN_DECIMALS)} in ${p.feeTokenAddress}`);
         const hash = await walletClient.sendTransaction({ account, chain: walletClient.chain, to: p.to, data: p.data, value: p.value });
         log(`  placement tx ${hash}`);
-        const receipt = await publicClient.waitForTransactionReceipt({ hash });
+        // checkReplacement off: behind a load-balanced RPC viem's replacement check throws on a landed tx (execution/src/receipt.ts)
+        const receipt = await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false });
         log(`  ${receipt.status} in block ${receipt.blockNumber}, gas ${receipt.gasUsed}`);
         resume = hash;
         break;
@@ -165,6 +166,7 @@ export async function approve(config: Config, clients: Clients, amountIn: bigint
   if (!execute) { console.log('(dry run; pass --execute to send)'); return; }
   const hash = await walletClient.writeContract({ account, chain: walletClient.chain, address: USDC, abi: ERC20_ABI, functionName: 'approve', args: [INTENT_GATEWAY, needed] });
   console.log(`approve tx  ${hash}`);
-  await publicClient.waitForTransactionReceipt({ hash });
+  // checkReplacement off: behind a load-balanced RPC viem's replacement check throws on a landed tx (execution/src/receipt.ts)
+  await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false });
   console.log('approved');
 }

@@ -19,6 +19,7 @@ import { createSerialQueue } from './serial-queue.js';
 import { NonceTracker } from './nonce-tracker.js';
 import { broadcastWithNonce } from './broadcast.js';
 import { readAtOrAfter } from './pinned-read.js';
+import { waitForReceipt } from './receipt.js';
 import { assertSignerIsOwner, type SubmittedAction } from './signer-guard.js';
 import type { DepositRequest, DepositResponse, ExecuteMatchRequest, ExecuteMatchResponse, WithdrawRequest } from './types.js';
 import { SponsorGate, PROVISIONAL_SPONSORED_GAS, receiptCostWei } from './sponsor-gate.js';
@@ -304,10 +305,7 @@ export class MatchExecutor {
     }
 
     try {
-      const receipt = await this.publicClient.waitForTransactionReceipt({
-        hash: txHash,
-        timeout: this.config.receiptTimeoutMs,
-      });
+      const receipt = await waitForReceipt(this.publicClient, txHash, this.config.receiptTimeoutMs);
       return buildReceiptResponse(txHash, receipt);
     } catch (error) {
       if (error instanceof WaitForTransactionReceiptTimeoutError) {
@@ -363,10 +361,7 @@ export class MatchExecutor {
     }
 
     try {
-      const receipt = await this.publicClient.waitForTransactionReceipt({
-        hash: txHash,
-        timeout: this.config.withdrawalReceiptTimeoutMs,
-      });
+      const receipt = await waitForReceipt(this.publicClient, txHash, this.config.withdrawalReceiptTimeoutMs);
       gate.record(receiptCostWei(receipt));
       return buildReceiptResponse(txHash, receipt);
     } catch (error) {
@@ -413,10 +408,7 @@ export class MatchExecutor {
       return { accepted: true, tx_hash: 'dry-run' };
     }
     try {
-      const receipt = await this.publicClient.waitForTransactionReceipt({
-        hash: txHash,
-        timeout: this.config.withdrawalReceiptTimeoutMs,
-      });
+      const receipt = await waitForReceipt(this.publicClient, txHash, this.config.withdrawalReceiptTimeoutMs);
       gate.record(receiptCostWei(receipt));
       return buildReceiptResponse(txHash, receipt);
     } catch (error) {
@@ -465,10 +457,7 @@ export class MatchExecutor {
       return { accepted: true, tx_hash: 'dry-run' };
     }
     try {
-      const receipt = await this.publicClient.waitForTransactionReceipt({
-        hash: txHash,
-        timeout: this.config.withdrawalReceiptTimeoutMs,
-      });
+      const receipt = await waitForReceipt(this.publicClient, txHash, this.config.withdrawalReceiptTimeoutMs);
       gate.record(receiptCostWei(receipt));
       const response = buildReceiptResponse(txHash, receipt);
       // openAccount's new id, from the custodian's own event in this receipt
@@ -551,7 +540,7 @@ export class MatchExecutor {
       return this.broadcast({ address: token, abi: permitAbi as Abi, functionName: 'permit', args });
     });
     if (hash === undefined) return undefined;
-    const receipt = await this.publicClient.waitForTransactionReceipt({ hash, timeout: this.config.receiptTimeoutMs });
+    const receipt = await waitForReceipt(this.publicClient, hash, this.config.receiptTimeoutMs);
     // The permit is sponsored gas too: it counts against the same hourly budget as the deposit.
     gate.record(receiptCostWei(receipt));
     if (receipt.status !== 'success' && !(await covered())) {
@@ -590,7 +579,7 @@ export class MatchExecutor {
       return { accepted: true, tx_hash: 'dry-run', ...amounts };
     }
     try {
-      const receipt = await this.publicClient.waitForTransactionReceipt({ hash: txHash, timeout: deposit.receiptTimeoutMs });
+      const receipt = await waitForReceipt(this.publicClient, txHash, deposit.receiptTimeoutMs);
       gate.record(receiptCostWei(receipt));
       const response: DepositResponse = { ...buildReceiptResponse(txHash, receipt), ...amounts };
       if (receipt.status === 'success') {

@@ -67,14 +67,16 @@ export async function deposit(
   if ((await allowance()) < amount) {
     const hash = await walletClient.writeContract({ account, chain: walletClient.chain, address: CNGN, abi: ERC20_ABI, functionName: 'approve', args: [escrow, amount] });
     console.log(`approve tx  ${hash}`);
-    await publicClient.waitForTransactionReceipt({ hash });
+    // checkReplacement off: behind a load-balanced RPC viem's replacement check throws on a landed tx (execution/src/receipt.ts)
+    await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false });
     await waitFor(async () => (await allowance()) >= amount, { what: 'cNGN allowance' });
   }
 
   const { request } = await publicClient.simulateContract({ address: escrow, abi: ESCROW_ABI, functionName: 'deposit', args: [sub, amount], account });
   const hash = await walletClient.writeContract(request);
   console.log(`deposit tx  ${hash}`);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  // checkReplacement off: behind a load-balanced RPC viem's replacement check throws on a landed tx (execution/src/receipt.ts)
+  const receipt = await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false });
   console.log(`${receipt.status} in block ${receipt.blockNumber}`);
 
   // The deposit is done by this point; a read that cannot answer yet is not a failed deposit.

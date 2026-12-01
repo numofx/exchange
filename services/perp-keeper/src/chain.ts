@@ -217,7 +217,8 @@ export function createKeeperChain(config: Config, transportOverride?: Transport)
     // every one carries the same headroom as the auction calls.
     const estimate = await pinnedEstimate(request as never);
     const hash = await wallet.writeContract({ ...request, gas: withGasHeadroom(estimate) } as never);
-    const receipt = await client.waitForTransactionReceipt({ hash, timeout: 60_000 });
+    // checkReplacement off: behind a load-balanced RPC viem's replacement check throws on a landed tx (execution/src/receipt.ts)
+    const receipt = await client.waitForTransactionReceipt({ hash, timeout: 60_000, checkReplacement: false });
     if (receipt.status !== 'success') throw new Error(`transaction reverted on chain: ${hash}`);
     noteLanded(receipt.blockNumber);
     return receipt;
@@ -597,7 +598,8 @@ export function createKeeperChain(config: Config, transportOverride?: Transport)
       // gas is the failure a keeper exists to prevent: send with headroom.
       const estimate = await pinnedEstimate(params);
       const hash = await wallet.writeContract({ ...request, gas: withGasHeadroom(estimate) });
-      const receipt = await client.waitForTransactionReceipt({ hash, timeout: 60_000 });
+      // checkReplacement off: behind a load-balanced RPC viem's replacement check throws on a landed tx (execution/src/receipt.ts)
+      const receipt = await client.waitForTransactionReceipt({ hash, timeout: 60_000, checkReplacement: false });
       if (receipt.status !== 'success') throw new Error(`${call.functionName} reverted on chain: ${hash}`);
       noteLanded(receipt.blockNumber);
       return { sent: hash };

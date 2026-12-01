@@ -90,7 +90,8 @@ export async function cancel(config: Config, clients: Clients, commitment: strin
   const before = await balance();
   const hash = await walletClient.writeContract(request);
   console.log(`cancel tx   ${hash}`);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  // checkReplacement off: behind a load-balanced RPC viem's replacement check throws on a landed tx (execution/src/receipt.ts)
+  const receipt = await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false });
   console.log(`${receipt.status} in block ${receipt.blockNumber}`);
   await waitFor(async () => (await balance()) > before, { what: 'refund' });
   const after = await balance();
