@@ -5,6 +5,19 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 12:36 UTC: EURC-30NOV26 keeper stopped and disabled; report posting moves to 31DEC26's keeper (SSM)
+
+- **Why:** the series fixed, closed out and settled (`futureContracts(1796050800)` settled at 1.088888); the keeper only
+  posted the shared adapter's Data Streams reports. The owner chose to free its relayer `0x0AbA…12e5` (0.00133 ETH)
+  for the cNGN book maker's wallet `0x7b96…bE4d`, found at 0.000211 ETH (~5-7 h of quoting).
+- **Found first:** each keeper posts only when the stored reports are older than its own `STREAMS_REFRESH_S` (30NOV26
+  20 s, 31DEC26 30 s), so 30NOV26's always posted and 31DEC26's skipped as fresh (0 posts in the 5 min before). The
+  posting burn moves, it does not stop: ~0.0035 ETH/day, measured on `0x0AbA` (0.00257 at 04:10 -> 0.00133 at 12:35).
+- **Changed:** `systemctl disable --now numo-future-feeds-v3@eurc-30nov26`; read back inactive / disabled. **Undo:**
+  `systemctl enable --now numo-future-feeds-v3@eurc-30nov26` (env unchanged).
+- **Read back:** `numo-future-feeds-v3@eurc-31dec26` posted at 12:36:49 and 12:37:23 (~34 s apart, inside the
+  adapter's 60 s). Its relayer `0x35ee…bDD5` (0.00292 ETH) now carries the whole burn: **~20 h of runway.**
+
 ## 2026-12-01 11:39–12:08 UTC: cNGN-31DEC26 live end to end: markets deploy, keeper live, book market 2, maker #60 moved (C4–C8)
 
 - **C5 markets deploy** (terraform from `main` at `b6eff7d1`, through `with-matcher-mute.sh`): plan read first, the only
