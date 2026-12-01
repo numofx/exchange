@@ -802,11 +802,13 @@ variable "book_take_module_address" {
 # wallet's. Empty leaves both off (503). Its deposit and withdrawal assets are cash and the EURC asset, as allowed on
 # chain at deploy; the cNGN asset is not whitelisted on engine v2.
 variable "custodian_address" {
-  type    = string
-  default = "0xD8EBF2216Fd4ECA79272E76ad22131592EA0dfd6"
+  type = string
+  # BookCustodian v3 (BOOK_CUSTODIAN_V3.json, 2026-12-01): OnchainBook v3 allowed from its constructor. Was the first
+  # custodian 0xD8EB…dfd6 (still deployed; its wallets exit it directly). Rollback: that address and block 59581388.
+  default = "0x082e3Ad31D198fE4e04bD7ade5320B380DFA062C"
 }
 
 variable "custodian_deploy_block" {
   type    = number
-  default = 59581388
+  default = 64734121 # BOOK_CUSTODIAN_V3.json deployBlock (a lower bound: created at 64,734,731)
 }

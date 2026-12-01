@@ -5,6 +5,24 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 14:56–15:11 UTC: BookCustodian v3 deployed and made the app's custodian (owner; ECS, Vercel)
+
+- **Why:** the owner would not wait out the first custodian's 48 h queue for v3 (contract constant; no admin path). A
+  constructor allowlist takes effect at once. Checked first: the first custodian's 7 accounts held 31.85 USDC in all
+  (#64, wallet `0xeabca823…`, the owner's), no positions; six empty.
+- **Deployed** by the owner (`deploy-book-custodian-v3.s.sol`, keystore `jason`, `0x971C…` nonce 80, audited):
+  `0x082e3Ad31D198fE4e04bD7ade5320B380DFA062C`, tx `0x21f35b54…c1a3`, block 64,734,731. Read back: owner the vault, not
+  paused, v3 allowed as Book, Module and KeyModule, the engine allowed, the v2 book not. Fork-tested first on the live
+  v3 book (a trading key's resting order, its fill, a custody take; KeyModule removed turns it red).
+- **Services** (one apply, plan read: only `CUSTODIAN_ADDRESS` on markets and execution and the API's
+  `CUSTODIAN_DEPLOY_BLOCK` 59581388 -> 64734121; matcher untouched): applied 15:06:29, old tasks STOPPED by 15:10:18.
+- **App** (`trading-app` `2de1128`): `bookCustodian` -> v3 in `matching-stack-defaults.json` (Vercel sets no address
+  override); the signing fixture re-read from the new custodian on chain (domain `0x827664ff…`); 438 tests pass. Vercel
+  production deploy success, 15:10:30 UTC.
+- **Result:** custody users trade the futures on v3 again, resting orders included. The first custodian stays
+  deployed; its wallets `exit` it directly (the app no longer shows it). Its v3 queue (unlocks Thu 14:05) is moot.
+- **Rollback:** `custodian_address` 0xD8EB…dfd6 / block 59581388 and the app default back, one apply and one push.
+
 ## 2026-12-01 14:44–14:49 UTC: CUTOVER to OnchainBook v3, before the custodian's unlock (owner's choice; ECS)
 
 - **Owner's decision** (asked with the consequence): cut over now rather than at Thu 14:05. BookCustodian enforces its
