@@ -24,10 +24,17 @@ the only place the box's real state is written down. Newest first.
 - **Proposed** as transient unit `numo-onchain-book-eurc-31dec26-add` (`systemd-run --uid=ec2-user`,
   `run-with-ssm-mark.sh`), one action at a time:
   - 0 `createMarket(future, 1798729200, engine, adapter, 1e12, 1e15)`: MPCVault `795bfc55-33af-4db8-af98-fc92d14e2087`,
-    digest `0xe730b0cc…f7769b`. Awaiting approval.
-  - 1 `setMarketParams(2, 5 bps, 1, 3600, 10, false)`, digest `0xa745bd7e…ba051`, and 2 `setSelfPricedTtlCap(2, 60)`,
-    digest `0xbbe0f68a…36720`: proposed by the unit after the one before lands.
-- **Next:** approve 0–2; fund the 31DEC26 relayer; `book-enable --market 2`; then the maker move (`MM_BOOK_MARKET_ID`
+    digest `0xe730b0cc…f7769b`, approved by the owner: tx `0x418d3240…3c0c`, mined by 03:28:04.
+  - 1 `setMarketParams(2, 5 bps, 1, 3600, 10, false)`: MPCVault `adf42841-e8ca-4410-b744-2fe280490f7c`, digest
+    `0xa745bd7e…ba051`: tx `0xd738f33a…992e`, by 03:30:28.
+  - 2 `setSelfPricedTtlCap(2, 60)`: MPCVault `e0af0dd3-667f-4f28-b053-37504d686b64`, digest `0xbbe0f68a…36720`: tx
+    `0xcefac6fe…45df9`, by 03:33:21. The unit exited 0 ("book-add-market: done") and is gone.
+  - **Read back:** market 2 = the EURC v3 future, subId 1798729200, last trade 1798727400, engine v2, adapter
+    `0x9E9a…FfEB`, tick 1e12, lot 1e15, 5 bps, takeMaxAge 1, maxTtl 3600, maxMakers 10, disabled; ttl cap 60.
+- **Enable:** dry run on the box passed all six gates (parity 26/26; makers 0, so takes fill nothing until #58 quotes).
+  Proposed as transient unit `numo-onchain-book-eurc-31dec26-enable`: `setMarketParams(2, …, enabled = true)`,
+  MPCVault `b43799f2-67ad-4aa9-bef5-32d6c4c3c677`, digest `0x960ee3ae…a7cceb`. Awaiting approval.
+- **Next:** approve the enable; fund the 31DEC26 relayer; then the maker move (`MM_BOOK_MARKET_ID`
   2 in `market-maker-book-v2.tf`, its reference market stays 2: the engine's EUR market) and a canary take.
 
 ## 2026-11-21 ~20:45 UTC: #56's 149.986606 USDC moved to #58 (cast send from a laptop, MM wallet 0x3448…B47B; not the ops box)
