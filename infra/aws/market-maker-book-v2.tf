@@ -93,7 +93,7 @@ resource "aws_ecs_task_definition" "market_maker_book_v2" {
 
     environment = [
       { name = "MM_BOOK_ADDRESS", value = var.onchain_book_v2_maker_book },
-      { name = "MM_BOOK_MARKET_ID", value = "1" },
+      { name = "MM_BOOK_MARKET_ID", value = "2" }, # EURC-31DEC26 (market 2), from 30NOV26 (roll, 2026-12-01)
       { name = "MM_BOOK_ACCOUNT_ID", value = var.onchain_book_v2_maker_account_id },
       { name = "MM_BOOK_REFERENCE_MARKET_ID", value = "2" },
       { name = "MM_BOOK_SELF_PRICED", value = "true" },
