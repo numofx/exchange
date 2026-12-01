@@ -95,7 +95,9 @@ variable "image_markets" {
   # 2026-12-01: main 23895125 (stop losses: migration 000027 custodian_stops, POST/GET /custodian/stops and
   # /custodian/stops/cancel, the stop watcher; migration run first). Rollback is 263f260bc7a6, in one apply (000027
   # only adds; armed stops stop being watched).
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:238951251bde"
+  # 2026-12-01: main 15c0740d (GET /book-fills: an account's OnchainBook fills as taker or maker; read only, no
+  # migration). Rollback is 238951251bde, in one apply.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:15c0740dc38f"
 }
 
 variable "image_execution" {
