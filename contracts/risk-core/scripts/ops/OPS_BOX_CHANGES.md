@@ -5,6 +5,17 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 ~15:32 UTC: OnchainBook v3 canary on mainnet (owner ran it; run-sheet step 11)
+
+- From #57 (taker key `/numo/deploy/onchain_book_taker_key`, no bot on it), each send simulated first: allowances to
+  v3 `0x94103f26…` (64,743,744); EURC market 1 buy 5 `0xeeee50c7…` at 1.089129, sell 5 `0x5c3d247c…` at 1.087374; cNGN
+  market 2 buy 5 `0x46f910f1…` at 0.00068658, sell 5 `0xa0f03ff3…` at 0.00068457; a resting cNGN bid (PostOnly, 20
+  lots at 0.00067141, 3% under the index) `0x5ef2cd65…`, order id 1, then `cancelOrder` `0x07e0d44f…`. All status 1.
+- **After:** #57 flat on both series, no resting order, cash 49.884943 (−0.034550: spread and fees).
+- **Off chain:** all four fills on `/trades` as `source: book` with their hashes; `/book-orders?subaccount_id=57`
+  lists order 1 posted then `cancelled` (closed 1796139137) once the indexer passed the cancel (lag 20 blocks).
+- Not run here: an app user's order through BookCustodian v3 on mainnet (fork-tested on the live book).
+
 ## 2026-12-01 ~15:25 UTC: the v2 books retired (vault; run-sheet step 10)
 
 - `propose_book_venue_v3.py retire` (gate fixed first, `5d3029bd`: it read the first custodian, whose v3 queue is moot;
