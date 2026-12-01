@@ -97,8 +97,8 @@ EUR_MARKET = 2
 # --book: which book's artifacts. eurc: the EURC books (--version picks v1 or v2). cngn: the adapter-less cNGN book
 # (deploy-onchain-book-cngn.s.sol, 2026-11-18), on the cNGN future, which is the engine's market 1.
 BOOKS = {
-  "eurc": {"series": "EURC_FUTURE_V3.json", "engine_market": EUR_MARKET, "label": "EUR", "index": "EURC/USDC"},
-  "cngn": {"series": "MARGIN_ENGINE_V2.json", "engine_market": 1, "label": "cNGN", "index": "cNGN spot"},
+  "eurc": {"series": "EURC_FUTURE_V3.json", "engine_market": EUR_MARKET, "label": "EUR", "index": "EURC/USDC", "base": "EURC"},
+  "cngn": {"series": "MARGIN_ENGINE_V2.json", "engine_market": 1, "label": "cNGN", "index": "cNGN spot", "base": "cNGN"},
 }
 CNGN_NAME = "ONCHAIN_BOOK_CNGN"
 BOOK = BOOKS["eurc"]
@@ -449,11 +449,11 @@ def series_symbol(base: str, expiry: int) -> str:
   return f"{base}-" + time.strftime("%d%b%y", time.gmtime(expiry)).upper()
 
 
-def market_view(d: dict, market: int, expiry: int, last_trade: int) -> dict:
+def market_view(d: dict, market: int, expiry: int, last_trade: int, base: str) -> dict:
   """The artifact as market N on the series `expiry` would record it: the deployed market's parameters, its own series.
-  The last trade is the future's, read live."""
+  The last trade is the future's, read live. `base` is the book's (BOOKS[...]["base"]): the symbol is never assumed."""
   return {**d, "bookMarketId": market, "subId": expiry, "expiry": expiry, "lastTradeTime": last_trade,
-          "symbol": series_symbol("EURC", expiry)}
+          "symbol": series_symbol(base, expiry)}
 
 
 def from_file(batch: str) -> bool:
@@ -665,9 +665,11 @@ def self_test() -> int:
   check_market_args(ENABLE, 2, 1, None)
   check_market_args(ADD_MARKET, 2, 2, 1798729200)
   check_market_args(ENABLE, 2, 2, 1798729200)
-  v = market_view({**full, "symbol": "EURC-30NOV26"}, 2, 1798729200, 1798727400)
+  v = market_view({**full, "symbol": "EURC-30NOV26"}, 2, 1798729200, 1798727400, BOOKS["eurc"]["base"])
   assert (v["bookMarketId"], v["subId"], v["expiry"], v["lastTradeTime"], v["symbol"]) == \
     (2, 1798729200, 1798729200, 1798727400, "EURC-31DEC26"), v
+  # the cNGN book's market 2 is cNGN's series: the label was once EURC's whatever the book
+  assert market_view(full, 2, 1798725600, 1798722000, BOOKS["cngn"]["base"])["symbol"] == "cNGN-31DEC26"
   assert full["subId"] == 1796050800, "the view leaves the artifact as recorded"
 
   import inspect
@@ -779,7 +781,7 @@ def main() -> int:
   chain = Chain(rpc_url)
   if BOOK_MARKET > 1:
     last_trade = chain.word(d["future"], selector("futureContracts") + word_uint(args.expiry), 3)
-    d = market_view(d, BOOK_MARKET, args.expiry, last_trade)
+    d = market_view(d, BOOK_MARKET, args.expiry, last_trade, BOOK["base"])
   return run_batch(args, d, chain, rpc_url, vault, os.environ.get("MARKETS_URL", "https://api.numofx.com"))
 
 
