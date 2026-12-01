@@ -5,6 +5,26 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 14:09–14:14 UTC: v3 indexer deployed (markets 263f260b, ECS; run-sheet step 4)
+
+- **Image** `markets:263f260bc7a6` (build-and-push.sh at `263f260b`): the three v3 commits since `f52cc949` only (order
+  indexer + migration 000026, /book-orders and resting levels, the one-enabled-market depth rule).
+- **Migration first**: `terraform apply -target=aws_ecs_task_definition.migrate` (td :63), then run-task
+  `998b41bc…` (markets subnets and SG, no public IP): exit 0, "applied migration file=000026_book_orders.up.sql"
+  14:09:19.
+- **Then** markets and matcher through `with-matcher-mute.sh` (14:10:03–14:13:31; re-planned after the targeted
+  apply: 2 task definitions, 2 services). Env: the matcher gains `ONCHAIN_BOOK_V3_ADDRESS` `0x22B2…D3D1` /
+  `_START_BLOCK` 64710358; the API gains the same book list as the matcher (found in the plan: /book-orders and the
+  resting levels read it, and without it would have answered "no onchain book is indexed"; only the matcher indexes).
+  Old matcher `498c495e…` STOPPED, heartbeat fresh; old markets `2c67bdfa…` STOPPED 14:11:58; markets td :75.
+- **Read back**: `/health` lists four book indexers, v3 at cursor 64,720,532 (lag 20, its confirmations);
+  `book_indexer_started book=0x22b2… start_block=64710358`. `/book-orders?subaccount_id=58` 200, empty. `/book-depth`
+  still serves the v2 books (BOOK_TAKE_BOOKS unchanged), with `resting`.
+- **Fixed** `wait-for-rollout.sh`: a failed describe-tasks read as STOPPED (`|| echo MISSING`), so expired
+  credentials or a bad id ended the wait at once. Now retried to the deadline; only ECS's own MISSING counts as gone;
+  ids trimmed. Proved: broken credentials time out, a stopped task reads STOPPED. Swept: the only such wait.
+- **Rollback**: image `f52cc9490002`, `onchain_book_v3_address = ""`, one apply (000026's tables stay, unread).
+
 ## 2026-12-01 ~13:50 UTC: OnchainBook v3 deployed (owner, laptop); its proposers on the box; setup proposed (SSM)
 
 - **Deployed** by the owner from `0x971C…2e9c` (keystore `jason`, `USED_DEPLOYER`), `deploy-onchain-book-v3.s.sol`:

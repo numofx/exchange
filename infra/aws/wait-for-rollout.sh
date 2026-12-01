@@ -35,14 +35,25 @@ wait_for() {
   # 1. Every pre-existing task must reach lastStatus=STOPPED. Not "no longer desired-RUNNING":
   #    describe-tasks reports what the container is actually doing, which is the only thing that
   #    decides whether it can still write to the venue.
-  for task in "$@"; do
+  #    A failed describe (expired credentials, throttling, a malformed id) proves nothing and is retried to the
+  #    deadline: it once read as "stopped" and returned at once. Only ECS's own answer that it no longer knows the
+  #    task (failures[].reason MISSING: stopped tasks drop out about an hour after stopping) counts as gone.
+  for task in $(echo "$@" | tr -s ' \t\n' '\n'); do
     [ -z "$task" ] && continue
     while :; do
-      local status
-      status=$(aws_ ecs describe-tasks --cluster "$CLUSTER" --tasks "$task" \
-                 --query 'tasks[0].lastStatus' --output text 2>/dev/null || echo "MISSING")
+      local status reply
+      if reply=$(aws_ ecs describe-tasks --cluster "$CLUSTER" --tasks "$task" \
+                   --query '[tasks[0].lastStatus, failures[0].reason]' --output text 2>/dev/null); then
+        case "$reply" in
+          STOPPED*) status=STOPPED ;;
+          "None"*MISSING) status="MISSING (ECS no longer knows it: stopped over an hour ago)" ;;
+          *) status=${reply%%[[:space:]]*} ;;
+        esac
+      else
+        status="UNREADABLE (describe-tasks failed; retrying)"
+      fi
       case "$status" in
-        STOPPED|MISSING|None) echo "  $task: $status"; break ;;
+        STOPPED|MISSING*) echo "  $task: $status"; break ;;
       esac
       [ "$(date +%s)" -ge "$deadline" ] && { echo "TIMED OUT waiting for $task (last seen $status)" >&2; exit 1; }
       sleep "$POLL"

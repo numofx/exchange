@@ -287,7 +287,9 @@ resource "aws_ecs_task_definition" "markets" {
       { name = "WITHDRAWAL_ASSET_ADDRESSES", value = local.withdrawal_asset_addresses },
       { name = "EXECUTOR_WITHDRAW_URL", value = "http://execution-service.${var.internal_namespace}:8081/withdraw" },
       { name = "EXECUTOR_WITHDRAW_TIMEOUT", value = "45s" },
-    ], local.future_env, local.markets_deposit_env, local.eurc_spot_env, local.spot_delist_env, local.markets_book_take_env, local.markets_custodian_env)
+      # The books' addresses here too (not indexed by the API: only the matcher runs book indexers): GET /book-orders and
+      # /book-depth's resting levels answer for the books the matcher indexes (OnchainBook v3, 2026-12-01).
+    ], local.future_env, local.markets_deposit_env, local.eurc_spot_env, local.spot_delist_env, local.markets_book_take_env, local.markets_custodian_env, local.onchain_book_env)
 
     secrets = [
       { name = "INDEX_STATUS_TOKEN", valueFrom = local.secret_arns.index_status_token },

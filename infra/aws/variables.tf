@@ -89,7 +89,10 @@ variable "image_markets" {
   # market_id). Rollback is adef99f11bb8, in one apply.
   # 2026-11-19: main f52cc949 (BookCustodian relay: POST /custodian on both, GET /custodian/accounts on the API;
   # CUSTODIAN_* env). Rollback is 22fe88df57b1 with custodian_address = "", in one apply.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:f52cc9490002"
+  # 2026-12-01: main 263f260b (OnchainBook v3: the order indexer and migration 000026 book_orders, GET /book-orders,
+  # /book-depth resting levels and the one-enabled-market rule; with onchain_book_v3_address). Rollback is f52cc9490002
+  # with onchain_book_v3_address = "", in one apply (000026's tables stay, unread).
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:263f260bc7a6"
 }
 
 variable "image_execution" {
@@ -751,8 +754,8 @@ variable "onchain_book_cngn_start_block" {
 variable "onchain_book_v3_address" {
   type = string
   # OnchainBook v3, one book for both pairs (risk-core ONCHAIN_BOOK_V3.json; docs/onchain-book-v3-runsheet.md): not
-  # deployed as of 2026-12-01. Set with its deployBlock at step 4; needs markets with the v3 order indexer (000026).
-  default = ""
+  # deployed 2026-12-01 at block 64,710,358 (deployBlock); needs markets with the v3 order indexer (000026).
+  default = "0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1"
   validation {
     condition     = var.onchain_book_v3_address == "" || can(regex("^0x[0-9a-fA-F]{40}$", var.onchain_book_v3_address))
     error_message = "onchain_book_v3_address must be an address or empty."
@@ -761,7 +764,7 @@ variable "onchain_book_v3_address" {
 
 variable "onchain_book_v3_start_block" {
   type    = number
-  default = 0
+  default = 64710358
 }
 
 # The OnchainBook makers' RPC (market-maker-book, -book-v2, -book-cngn). Not rpc_fallback_url: publicnode answers
