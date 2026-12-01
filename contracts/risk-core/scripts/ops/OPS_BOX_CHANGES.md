@@ -33,8 +33,9 @@ the only place the box's real state is written down. Newest first.
     `0x9E9a…FfEB`, tick 1e12, lot 1e15, 5 bps, takeMaxAge 1, maxTtl 3600, maxMakers 10, disabled; ttl cap 60.
 - **Enable:** dry run on the box passed all six gates (parity 26/26; makers 0, so takes fill nothing until #58 quotes).
   Proposed as transient unit `numo-onchain-book-eurc-31dec26-enable`: `setMarketParams(2, …, enabled = true)`,
-  MPCVault `b43799f2-67ad-4aa9-bef5-32d6c4c3c677`, digest `0x960ee3ae…a7cceb`. Awaiting approval.
-- **Next:** approve the enable; fund the 31DEC26 relayer; then the maker move (`MM_BOOK_MARKET_ID`
+  MPCVault `b43799f2-67ad-4aa9-bef5-32d6c4c3c677`, digest `0x960ee3ae…a7cceb`, approved by the owner; the unit exited
+  0 ("EURC-31DEC26 is open on the OnchainBook"). Read back: `markets(2).enabled` true. No maker yet: takes fill nothing.
+- **Next:** fund the 31DEC26 relayer (still 0.000000187 ETH after the enable); then the maker move (`MM_BOOK_MARKET_ID`
   2 in `market-maker-book-v2.tf`, its reference market stays 2: the engine's EUR market) and a canary take.
 
 ## 2026-11-21 ~20:45 UTC: #56's 149.986606 USDC moved to #58 (cast send from a laptop, MM wallet 0x3448…B47B; not the ops box)
