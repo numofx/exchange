@@ -1,0 +1,23 @@
+[
+  {
+    "description": "acceptOwnership() [OnchainBook v3]",
+    "to": "0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1",
+    "value": "0",
+    "data": "0x79ba5097",
+    "digest": "0x146433dbdbe5530cb4595e013018cddc4f1865a48992681678fb2f9ca827e6ac"
+  },
+  {
+    "description": "book.setMakerAllowed(0x3448ac0A3283951A2AFD5B3A582329ECA43CB47B, true) [EURC maker]",
+    "to": "0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1",
+    "value": "0",
+    "data": "0x4db8b77b0000000000000000000000003448ac0a3283951a2afd5b3a582329eca43cb47b0000000000000000000000000000000000000000000000000000000000000001",
+    "digest": "0x9e7693473c52eb283c7be5a6dbd87e2bfcdcf4748a5310030de0419d31072ce8"
+  },
+  {
+    "description": "book.setMakerAllowed(0x7b96cFc1C909318Ed55F50ABD7D2EFC52f1eBE4d, true) [cNGN maker]",
+    "to": "0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1",
+    "value": "0",
+    "data": "0x4db8b77b0000000000000000000000007b96cfc1c909318ed55f50abd7d2efc52f1ebe4d0000000000000000000000000000000000000000000000000000000000000001",
+    "digest": "0x3c6bbc4ae3fc2cc3af15ea722bce07b8e24e2385e8b99444fc8b1cd0b2d06276"
+  }
+]

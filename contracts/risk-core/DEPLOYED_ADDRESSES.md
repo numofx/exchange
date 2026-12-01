@@ -146,6 +146,25 @@ delta is negative, so `_assessRisk` — and every feed read — is skipped. Fund
 book is halted; only balance-reducing paths (trades, withdrawals) surface a stale feed. That is why
 the six-day feed outage was invisible.
 
+### OnchainBook v3 (both pairs) — DEPLOYED 2026-12-01, closed; vault setup pending
+
+`deployments/8453/ONCHAIN_BOOK_V3.json`; run-sheet `docs/onchain-book-v3-runsheet.md`. Resting FIFO orders and
+self-priced splines in one take; replaces the v2 EURC book (`0x83C5…89d5`) and the cNGN book (`0x5a35…8Bd4`) once the
+makers move (after BookCustodian's 48 h queue).
+
+| Contract | Address |
+|---|---|
+| OnchainBook | `0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1` |
+| OnchainBookTaker (engine) | `0xA0db8e90BA94C1dC9f2a8118d99564638f64BE86` |
+| OnchainBookOrders (engine) | `0x0da0eA18408BDB4c7680E1eE33741Ef886C722CB` |
+| OnchainBookRouter | `0xd1AE597a70F15Ee906a7c6c1F4F1e4e94a519d9A` |
+
+- **Markets**: 1 EURC-31DEC26 (EURC v3 future, adapter `0x9E9a…FfEB`, tick 1e12, 5 bps, min 10 lots), 2 cNGN-31DEC26
+  (cNGN future, no adapter, tick 1e10, 15 bps, min 20 lots); lot 1e15, at most 1,000 resting orders each; both
+  disabled until the enable batch.
+- **Deployed** at block 64,710,358 by `0x971C…2e9c` (keystore `jason`, `USED_DEPLOYER`), nonces 65–79, all listed in
+  `DEPLOYER_AUDITED_TXS.json`. Nominated to the vault; setup (accept, allow both makers) pending.
+
 ### MarginEngine v2 — DEPLOYED 2026-10-27, set up 2026-10-27, closed (enable pending)
 
 `deploy-margin-engine-v2.s.sol` at e163099, broadcast 2026-10-27 16:13 UTC, blocks 53164124–53164160 (37 transactions).

@@ -137,6 +137,81 @@
       "nonce": 64,
       "hash": "0x11b03242baa6ddcbcdfe85f7082b4297948a8aed1e70ecbb9cc89c84349cbd43",
       "note": "Robert, from a wallet app, 2026-11-02 01:16 UTC: execute() through the delegation, 20.920393 USDC swapped for 0.009154 ETH."
+    },
+    {
+      "nonce": 65,
+      "hash": "0xf50ff1a4b08c36389d56847149bbaf5abfadb721d7e92fea035b7363ca774970",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): CREATE2 FifoBookLib (linked library, via the CREATE2 deployer) 0x4b88ba4285a4ae0a45eef9121642bd8b3d7a15f0"
+    },
+    {
+      "nonce": 66,
+      "hash": "0x73bf3e81ddd1583348a88dcce01552649876b543a21713c213a6c9f5d7c9230c",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): CREATE OnchainBookTaker 0xa0db8e90ba94c1dc9f2a8118d99564638f64be86"
+    },
+    {
+      "nonce": 67,
+      "hash": "0x38e65e096f2864f5a29a6f088f47eafcb0cb93a19f22e9feb3055c8d493601a6",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): CREATE OnchainBookOrders 0x0da0ea18408bdb4c7680e1ee33741ef886c722cb"
+    },
+    {
+      "nonce": 68,
+      "hash": "0x30f5056d738c0b2e30a51ef3a4ebaf6ce82a521e50e15de724377f1c19a45c2e",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): CREATE OnchainBook 0x22b2c34c49cf124d2eb8303f76b480470f36d3d1"
+    },
+    {
+      "nonce": 69,
+      "hash": "0xcb01cab5f00b7bf2720d95b8ce43696fdb00c69f5560884d89eeb41a14ab527a",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): book.createMarket"
+    },
+    {
+      "nonce": 70,
+      "hash": "0x3c7c21bcb0256210e99eb01f0d263ddbc9f2bc8d387aa5551ed6d2a30e79639c",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): book.setMarketParams"
+    },
+    {
+      "nonce": 71,
+      "hash": "0x14fb69aa0d43fed74736ee9235b0597045cf7b40a9262f2fe89960cb1df54038",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): book.setSelfPricedTtlCap"
+    },
+    {
+      "nonce": 72,
+      "hash": "0xc53e22260e027f91efb7931c5ea48ee58f967e7ca163b84d2a0db1dccc56a4f2",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): book.setOrderParams"
+    },
+    {
+      "nonce": 73,
+      "hash": "0xd52f6557786bb272a7130e88bd09ce226a0ab22476b8a438f1cff10114aa3e16",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): book.createMarket"
+    },
+    {
+      "nonce": 74,
+      "hash": "0x738e4fba7a6760a95e7d268adab99c9e74483e6a8bceb6162ff5500f10f1359b",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): book.setMarketParams"
+    },
+    {
+      "nonce": 75,
+      "hash": "0x8ab90d76416d24bc5e1bd33145aa09bf2751a2c359341e6b8d60ae52e07e740f",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): book.setSelfPricedTtlCap"
+    },
+    {
+      "nonce": 76,
+      "hash": "0x9364654ec53fc7361ec2c5f872946f2f4e97252758781347107ddf90acda9328",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): book.setOrderParams"
+    },
+    {
+      "nonce": 77,
+      "hash": "0x24f321a86693d7727b7da79deb75b2a183e8b909b25e0c1961861cd1cbe8b7e8",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): book.setGasFloor"
+    },
+    {
+      "nonce": 78,
+      "hash": "0x3d212758bb8ccd51a6130fc1b9f6ba8216006e38608639409dcbf038e59008b4",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): book.transferOwnership"
+    },
+    {
+      "nonce": 79,
+      "hash": "0x47b995b760203e986048f018727effa5e9789a8bc631ee970b226d10c3b99ad3",
+      "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): CREATE OnchainBookRouter 0xd1ae597a70f15ee906a7c6c1f4f1e4e94a519d9a"
     }
   ],
   "others": [
