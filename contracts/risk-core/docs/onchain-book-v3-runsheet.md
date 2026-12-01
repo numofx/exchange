@@ -4,8 +4,7 @@ Prepared 2026-12-01. Each step that sends is its own go-ahead.
 
 **Status 2026-12-01 ~14:20 UTC:** steps 1–5 done. Book `0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1` (block
 64,710,358); setup landed; take module allows it; custodian queued, **unlocks Thu 2026-12-03 14:05 UTC**; markets 263f260b
-index it; both markets enabled, no maker yet (`OPS_BOX_CHANGES.md`). Next: step 6 (makers' allowances), then 7 and 8 on
-Thursday.
+index it; both markets enabled, no maker yet (`OPS_BOX_CHANGES.md`). Next: 7 and 8 on Thursday (step 6 runs inside 8).
 
 ## Decided (owner, 2026-12-01)
 
@@ -33,9 +32,9 @@ Thursday.
 | 3 | **Allow**: take module now; custodian Book and Module queued (the 48 h starts) | vault | `propose_book_venue_v3.py allow` |
 | 4 | **Indexer**: markets image with the v3 order indexer (migration 000026) and `onchain_book_v3_address` / `_start_block` (`deployBlock`). `BOOK_TAKE_BOOKS` unchanged | infra, go-ahead | `with-matcher-mute.sh` |
 | 5 | **Enable** both markets. No maker yet, and the app is not routed there, so nothing fills | vault | `propose_onchain_book_v3_batch.py book-enable` |
-| 6 | **Maker allowances** to v3: #58 (EURC future, cash), #60 (cNGN future, cash), max both ways | owner (maker keys) | `cast send` (commands prepared at the time) |
+| 6 | **Maker allowances** to v3: #58 (EURC future, cash), #60 (cNGN future, cash), max both ways. **Inside step 8, with both makers stopped**: each maker wallet has one sender, its bot (a first try on 2026-12-01 raced the live EURC bot for its nonce and was dropped; nothing landed). The script refuses while either service has a task | owner (maker keys) | `v3-maker-allowances.sh` |
 | 7 | *48 h after 3:* custodian `enable` Book and Module | vault | `propose_book_venue_v3.py enable` |
-| 8 | **Cutover**, one terraform apply (plan read first, every env delta intended): `market-maker-book-v2` → v3 market **1**, `market-maker-book-cngn` → v3 market **2** (`MM_BOOK_ADDRESS`), and `book_take_books` → v3 only (markets and execution). The bots register themselves | infra, go-ahead | `with-matcher-mute.sh`, `wait-for-rollout.sh` for all four services |
+| 8 | **Cutover**: (a) both makers' `desired_count` 0, apply, wait for STOPPED (their splines cancel on SIGTERM); (b) step 6; (c) one terraform apply (plan read first, every env delta intended), counts back to 1: `market-maker-book-v2` → v3 market **1**, `market-maker-book-cngn` → v3 market **2** (`MM_BOOK_ADDRESS`), and `book_take_books` → v3 only (markets and execution). The bots register themselves | infra, go-ahead | `with-matcher-mute.sh`, `wait-for-rollout.sh` for all four services |
 | 9 | **Read back**: `makers(1)` [58], `makers(2)` [60], live splines; `quote` with no account ~3,012 a side each; `/book-depth` serves v3 for both symbols | — | |
 | 10 | **Retire** the v2 books: their 31DEC26 markets disabled; take module and custodian disallow them. Gated on 9 | vault | `propose_book_venue_v3.py retire` |
 | 11 | **Canaries**: #57 takes 5 and back on both v3 markets; an app-path order through the custodian (a resting order and its fill); on the tape | owner (#57 key), app | |
