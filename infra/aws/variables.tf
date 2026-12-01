@@ -97,7 +97,9 @@ variable "image_markets" {
   # only adds; armed stops stop being watched).
   # 2026-12-01: main 15c0740d (GET /book-fills: an account's OnchainBook fills as taker or maker; read only, no
   # migration). Rollback is 238951251bde, in one apply.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:15c0740dc38f"
+  # 2026-12-01: main 7bbdebd6 (POST /custodian relays act: resting orders on the books from custody). Rollback is
+  # 15c0740dc38f, in one apply.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:7bbdebd6bb9b"
 }
 
 variable "image_execution" {
@@ -120,7 +122,8 @@ variable "image_execution" {
   # CUSTODIAN_* env). Rollback is 22fe88df57b1 with custodian_address = "", in one apply.
   # 2026-12-01: main 23895125 (a reduce-only custodian take may run to 120 days: held stop losses). Rollback is
   # f52cc9490002, in one apply.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/execution:238951251bde"
+  # 2026-12-01: main 7bbdebd6 (relays BookCustodian.act on a book). Rollback is 238951251bde, in one apply.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/execution:7bbdebd6bb9b"
 }
 
 variable "secret_backend" {
