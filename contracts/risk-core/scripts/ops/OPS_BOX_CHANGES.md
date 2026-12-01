@@ -5,6 +5,25 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 ~13:50 UTC: OnchainBook v3 deployed (owner, laptop); its proposers on the box; setup proposed (SSM)
+
+- **Deployed** by the owner from `0x971C…2e9c` (keystore `jason`, `USED_DEPLOYER`), `deploy-onchain-book-v3.s.sol`:
+  book `0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1`, block 64,710,358, nonces 65–79 all status 1 (`1144dcd2`). Two
+  earlier attempts sent nothing (variables on separate lines; then keystore `numo-me-deployer`, which is `0x67DB…`);
+  the second left simulated `ONCHAIN_BOOK_V3*.json` (book with no code), removed before the real run.
+  `DEPLOYER_AUDITED_TXS.json` lists nonces 65–79: MARGIN_ENGINE_V2, EURC_FUTURE_V2 and CNGN_OPTIONS_V2 read 0
+  unaudited after it.
+- **Changed** in `exchange-ops` (from `origin/main` `1144dcd2`, `git fetch` refs only then `git show`, each sha256
+  checked): new `propose_onchain_book_v3_batch.py`, `propose_book_venue_v3.py`, `ONCHAIN_BOOK_V3{,_VAULT_ACTIONS,
+  _ENABLE_VAULT_ACTIONS}.json`; replaced `propose_onchain_book_batch.py` and `DEPLOYER_AUDITED_TXS.json` (backups
+  `.bak-20261201-v3` beside each). **Undo:** restore the backups, delete the five new files.
+- **Setup dry run on the box:** all gates (nominated, both series, parity 51 settings). Proposed as transient unit
+  `numo-onchain-book-v3-setup` (`PYTHONUNBUFFERED=1`): action 0 `acceptOwnership()` MPCVault
+  `272e6bd7-4c71-48e8-9cbf-6b63fb332da8`, digest `0x146433db…7e6ac`; then `setMakerAllowed` for `0x3448…` (`0x9e769347…`)
+  and `0x7b96…` (`0x3c6bbc4a…`).
+- **Next:** `propose_book_venue_v3.py allow` once setup lands (the custodian's 48 h start), then the markets indexer
+  deploy and enable (run-sheet steps 3–5).
+
 ## 2026-12-01 13:00 UTC: signer balance check: retired relayer dropped; it has paged since 2026-11-24 (SSM)
 
 - **Changed:** `/home/ec2-user/exchange/contracts/risk-core/scripts/ops/check_signer_balance.py` replaced with `main`'s
