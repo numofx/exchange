@@ -748,6 +748,22 @@ variable "onchain_book_cngn_start_block" {
   default = 59258624
 }
 
+variable "onchain_book_v3_address" {
+  type = string
+  # OnchainBook v3, one book for both pairs (risk-core ONCHAIN_BOOK_V3.json; docs/onchain-book-v3-runsheet.md): not
+  # deployed as of 2026-12-01. Set with its deployBlock at step 4; needs markets with the v3 order indexer (000026).
+  default = ""
+  validation {
+    condition     = var.onchain_book_v3_address == "" || can(regex("^0x[0-9a-fA-F]{40}$", var.onchain_book_v3_address))
+    error_message = "onchain_book_v3_address must be an address or empty."
+  }
+}
+
+variable "onchain_book_v3_start_block" {
+  type    = number
+  default = 0
+}
+
 # The OnchainBook makers' RPC (market-maker-book, -book-v2, -book-cngn). Not rpc_fallback_url: publicnode answers
 # eth_getTransactionReceipt for a not-yet-mined tx with HTTP 403 "Archive requests require a personal token" where a
 # node answers null, and the bot took each as a failed cycle and resent its update every 5 s poll (2026-11-19: the cNGN

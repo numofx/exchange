@@ -160,6 +160,10 @@ locals {
       { name = "ONCHAIN_BOOK_CNGN_ADDRESS", value = var.onchain_book_cngn_address },
       { name = "ONCHAIN_BOOK_CNGN_START_BLOCK", value = tostring(var.onchain_book_cngn_start_block) },
     ],
+    var.onchain_book_v3_address == "" ? [] : [
+      { name = "ONCHAIN_BOOK_V3_ADDRESS", value = var.onchain_book_v3_address },
+      { name = "ONCHAIN_BOOK_V3_START_BLOCK", value = tostring(var.onchain_book_v3_start_block) },
+    ],
   )
 
   # EURC-USDC spot, for the api and the matcher alike, and only once the escrow exists. Absent rather than
@@ -171,7 +175,10 @@ locals {
 
   # Signed OnchainBook takes through BookTakeModule (contracts/execution, 2026-11-19): POST /book-takes on the API,
   # POST /book-take on execution-service, which submits them. Absent while book_take_module_address is empty.
-  book_take_books = join(",", [var.onchain_book_v2_maker_book, var.onchain_book_cngn_maker_book])
+  # The books the makers quote are the books the app takes on: one source, so the v3 cutover (both makers' book set to
+  # v3, docs/onchain-book-v3-runsheet.md step 8) moves BOOK_TAKE_BOOKS in the same apply. distinct: one book then (set both to the
+  # same spelling).
+  book_take_books = join(",", distinct([var.onchain_book_v2_maker_book, var.onchain_book_cngn_maker_book]))
   markets_book_take_env = var.book_take_module_address == "" ? [] : [
     { name = "BOOK_TAKE_MODULE_ADDRESS", value = var.book_take_module_address },
     { name = "BOOK_TAKE_BOOKS", value = local.book_take_books },
@@ -380,6 +387,17 @@ resource "aws_ecs_task_definition" "matcher" {
         [lower(var.onchain_book_address), lower(var.onchain_book_v2_address)], lower(var.onchain_book_cngn_address)
       )
       error_message = "onchain_book_cngn_address is an EURC book: one indexer per book."
+    }
+    precondition {
+      condition     = var.onchain_book_v3_address == "" || var.onchain_book_v3_start_block > 0
+      error_message = "onchain_book_v3_start_block (ONCHAIN_BOOK_V3.json deployBlock) is required with onchain_book_v3_address."
+    }
+    precondition {
+      condition = var.onchain_book_v3_address == "" || !contains(
+        [lower(var.onchain_book_address), lower(var.onchain_book_v2_address), lower(var.onchain_book_cngn_address)],
+        lower(var.onchain_book_v3_address)
+      )
+      error_message = "onchain_book_v3_address is an earlier book: one indexer per book."
     }
   }
 }
