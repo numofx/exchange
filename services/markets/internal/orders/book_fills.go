@@ -134,3 +134,63 @@ insert into book_index_cursor (book_address, block_number) values ($1, $2)
 on conflict (book_address) do update set block_number = excluded.block_number, updated_at = now()`, book, int64(block))
 	return mapPGError(err)
 }
+
+// AccountBookFill is one OnchainBook fill seen from an account's side of it: Side is that account's, Fee what it paid
+// (the taker fee; makers pay none). Price and Size as on the tape.
+type AccountBookFill struct {
+	TradeID      int64
+	AssetAddress string
+	SubID        string
+	SubaccountID string
+	Role         string
+	Side         Side
+	Price        string
+	Size         string
+	Fee          string
+	TxHash       string
+	CreatedAt    time.Time
+}
+
+// AccountBookFillFilter selects an account's book fills, newest first: one series when AssetAddress is set, before a
+// trade id when Before is above 0.
+type AccountBookFillFilter struct {
+	SubaccountID string
+	AssetAddress string
+	SubID        string
+	Before       int64
+	Limit        int
+}
+
+// ListAccountBookFills is every OnchainBook fill the account took part in, as taker or maker, newest first.
+func (r *Repository) ListAccountBookFills(ctx context.Context, f AccountBookFillFilter) ([]AccountBookFill, error) {
+	rows, err := r.pool.Query(ctx, `
+select trade_id, asset_address, sub_id::text,
+       case when taker_subaccount_id = $1::numeric then 'taker' else 'maker' end,
+       case when taker_subaccount_id = $1::numeric then aggressor_side
+            when aggressor_side = 'buy' then 'sell' else 'buy' end,
+       price, size,
+       case when taker_subaccount_id = $1::numeric then coalesce(taker_fee, '0') else '0' end,
+       coalesce(tx_hash, ''), created_at
+from trade_fills
+where source = 'book'
+  and (taker_subaccount_id = $1::numeric or maker_subaccount_id = $1::numeric)
+  and ($2 = '' or (asset_address = $2 and sub_id = nullif($3, '')::numeric))
+  and ($4 = 0 or trade_id < $4)
+order by trade_id desc
+limit $5`, f.SubaccountID, strings.ToLower(f.AssetAddress), f.SubID, f.Before, f.Limit)
+	if err != nil {
+		return nil, mapPGError(err)
+	}
+	defer rows.Close()
+	out := []AccountBookFill{}
+	for rows.Next() {
+		var x AccountBookFill
+		if err := rows.Scan(&x.TradeID, &x.AssetAddress, &x.SubID, &x.Role, &x.Side, &x.Price, &x.Size, &x.Fee,
+			&x.TxHash, &x.CreatedAt); err != nil {
+			return nil, mapPGError(err)
+		}
+		x.SubaccountID = f.SubaccountID
+		out = append(out, x)
+	}
+	return out, mapPGError(rows.Err())
+}
