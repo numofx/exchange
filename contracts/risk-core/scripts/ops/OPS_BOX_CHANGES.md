@@ -5,6 +5,20 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 13:00 UTC: signer balance check: retired relayer dropped; it has paged since 2026-11-24 (SSM)
+
+- **Changed:** `/home/ec2-user/exchange/contracts/risk-core/scripts/ops/check_signer_balance.py` replaced with `main`'s
+  `a460117d` (sha256 `bad3a5aa…`, via `exchange-ops` `git fetch` and `git show`; was `2430a108…`, backup
+  `.bak-20261201`): the retired EURC-30NOV26 relayer `0x0AbA…12e5` is no longer watched, the self-test asserts both
+  live keeper relayers are and it is not (red with it added back, green without), the cNGN maker's burn measured
+  (0.00073/day). **Undo:** restore `.bak-20261201`.
+- **Ran once by hand:** exit 3 (pages) for the feed signer `0xC9F1…0FDc` (0.001031 ETH, ~0.9 d), EURC-31DEC26's relayer
+  `0x35ee…bDD5` (~0.8 d) and the cNGN maker `0x7b96…bE4d` (~1.5 d); MM wallet ~3.9 d low. Correct findings.
+- **Found:** the check has exited 3 every hour since **2026-11-24 13:35 UTC**. Its heartbeat pings landed (no ping or
+  webhook failure in 7 days), so healthchecks.io marked it down and Slack had a line hourly; healthchecks.io notifies on
+  the transition only, so a week-long down state was likely one Pushover page. Nobody topped up. **Open:** fresh ETH
+  on Base (owner); a repeating page while a check stays down.
+
 ## 2026-12-01 12:36 UTC: EURC-30NOV26 keeper stopped and disabled; report posting moves to 31DEC26's keeper (SSM)
 
 - **Why:** the series fixed, closed out and settled (`futureContracts(1796050800)` settled at 1.088888); the keeper only
