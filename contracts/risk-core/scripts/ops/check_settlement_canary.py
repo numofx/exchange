@@ -199,8 +199,9 @@ def logs_url(url: str) -> str:
 # refuses eth_getLogs over 50,000 blocks and is not an archive node, while mainnet.base.org rate-limits a scan from
 # block 0. So the whitelist scans start at the SRM's deploy block, walk it in chunks, and cache what they have scanned:
 # the first run reads ~145 chunks, later runs only the blocks since. The last LOGS_REORG_MARGIN blocks are re-read
-# every run and never cached.
-LOGS_CHUNK = 49_999
+# every run and never cached. Since 2026-12-01 the keyed endpoint is SolidRPC, which refuses eth_getLogs over 30,000
+# blocks, so the chunk fits that.
+LOGS_CHUNK = 29_999
 LOGS_REORG_MARGIN = 64
 DEFAULT_LOGS_FROM_BLOCK = 51_998_433  # the live SRM 0xDE04…35D4's deploy block (eth_getCode bisection, 2026-11-18)
 
@@ -683,7 +684,7 @@ def self_test_logs_url() -> None:
 
 
 def self_test_scan_logs() -> None:
-  """Against a fake publicnode (no range over 50,000 blocks, nothing before the deploy block asked for): every log is
+  """Against a fake SolidRPC (no range over 30,000 blocks, nothing before the deploy block asked for): every log is
   found once, a second run reads only new blocks, the reorg margin is never cached, and a chunk that fails keeps the
   progress before it."""
   global rpc
@@ -699,7 +700,7 @@ def self_test_scan_logs() -> None:
       return hex(chain["head"])
     q = params[0]
     lo, hi = int(q["fromBlock"], 16), int(q["toBlock"], 16)
-    assert lo >= deploy and hi <= chain["head"] and hi - lo + 1 <= 50_000, ("refused range", lo, hi)
+    assert lo >= deploy and hi <= chain["head"] and hi - lo + 1 <= 30_000, ("refused range", lo, hi)
     if fail_at and lo >= fail_at[0]:
       raise RuntimeError("HTTP Error 429")
     return [{"blockNumber": hex(b), "data": "0x"} for b in events if lo <= b <= hi]
@@ -719,7 +720,7 @@ def self_test_scan_logs() -> None:
       chain["head"] += 120_000
       events.append(1_250_000)
       calls.clear()
-      assert found() == events and calls.count("eth_getLogs") == 4, calls  # ~120k new blocks: 3 chunks plus the tail
+      assert found() == events and calls.count("eth_getLogs") == 6, calls  # ~120k new blocks: 5 chunks plus the tail
       assert first > 4
       # a failing chunk keeps what came before it, and the next run resumes from there
       chain["head"] += 200_000
@@ -732,7 +733,7 @@ def self_test_scan_logs() -> None:
         pass
       fail_at.clear()
       calls.clear()
-      assert found() == events and calls.count("eth_getLogs") == 4, calls  # resumed: from scratch would be 6
+      assert found() == events and calls.count("eth_getLogs") == 5, calls  # resumed: from scratch would be 8
   finally:
     rpc, _logs_url = real_rpc, None
     if saved is not None:
