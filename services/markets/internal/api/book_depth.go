@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math/big"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -88,6 +89,11 @@ func (s *Server) handleBookDepth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	depth, err := svc.depth(r.Context(), market)
+	if errors.Is(err, errSeriesOnTwoBooks) {
+		slog.Error("book_depth_two_books", "market", market.Symbol, "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "this market is moving between books; retry shortly"})
+		return
+	}
 	if errors.Is(err, errNoBookForSeries) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no onchain book serves this market"})
 		return
@@ -109,6 +115,10 @@ func (s *Server) handleBookDepth(w http.ResponseWriter, r *http.Request) {
 }
 
 var errNoBookForSeries = errors.New("no onchain book serves this series")
+
+// errSeriesOnTwoBooks: two enabled markets trade one series (a move between books left both open): refused, not
+// picked.
+var errSeriesOnTwoBooks = errors.New("two enabled onchain book markets trade this series")
 
 func (svc *bookDepthService) depth(ctx context.Context, market instruments.Metadata) (bookDepthResponse, error) {
 	svc.mu.Lock()
@@ -159,47 +169,106 @@ type bookMarket struct {
 // bookFor finds the (book, market) that trades the series. Every market on every configured book is read once and
 // kept (a market never changes series); a series not yet seen re-reads each book's nextMarketId, so a market added
 // after start (the next series as market 2) is found without a restart.
+//
+// More than one market can trade a series while it moves between books (OnchainBook v2 -> v3, 2026-12): only an
+// enabled market serves it, read again on every lookup, so disabling the old market moves depth (and the app's
+// routing, which follows depth's book and market_id) without a restart. Two enabled markets on one series is refused
+// rather than one picked: map order would choose, and the app could route orders to a book with no maker.
 func (svc *bookDepthService) bookFor(ctx context.Context, market instruments.Metadata) (bookMarket, error) {
 	want := strings.ToLower(market.AssetAddress) + ":" + market.SubID
+	if at, err := svc.enabledFor(ctx, svc.candidates(want)); err != errNoBookForSeries {
+		return at, err
+	}
+	if err := svc.scan(ctx); err != nil {
+		return bookMarket{}, err
+	}
+	return svc.enabledFor(ctx, svc.candidates(want))
+}
+
+// candidates are the known markets trading the series, in a fixed order (book, then market).
+func (svc *bookDepthService) candidates(want string) []bookMarket {
 	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	var out []bookMarket
 	for at, series := range svc.series {
 		if series == want {
-			svc.mu.Unlock()
-			return at, nil
+			out = append(out, at)
 		}
 	}
-	svc.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].book != out[j].book {
+			return out[i].book < out[j].book
+		}
+		return out[i].market < out[j].market
+	})
+	return out
+}
+
+// enabledFor is the one enabled market among the candidates.
+func (svc *bookDepthService) enabledFor(ctx context.Context, candidates []bookMarket) (bookMarket, error) {
+	var enabled []bookMarket
+	for _, at := range candidates {
+		on, err := svc.readEnabled(ctx, at)
+		if err != nil {
+			return bookMarket{}, err
+		}
+		if on {
+			enabled = append(enabled, at)
+		}
+	}
+	switch len(enabled) {
+	case 0:
+		return bookMarket{}, errNoBookForSeries
+	case 1:
+		return enabled[0], nil
+	}
+	return bookMarket{}, fmt.Errorf("%w: %v", errSeriesOnTwoBooks, enabled)
+}
+
+// scan reads every market on every book not yet known.
+func (svc *bookDepthService) scan(ctx context.Context) error {
 	for _, book := range svc.books {
 		result, err := svc.chain.ethCall(ctx, book, "0x"+selectorBookNextMarketID)
 		if err != nil {
-			return bookMarket{}, fmt.Errorf("read %s nextMarketId: %w", book, err)
+			return fmt.Errorf("read %s nextMarketId: %w", book, err)
 		}
 		next, ok := new(big.Int).SetString(strings.TrimPrefix(result, "0x"), 16)
 		if !ok || !next.IsUint64() {
-			return bookMarket{}, fmt.Errorf("read %s nextMarketId: bad result", book)
+			return fmt.Errorf("read %s nextMarketId: bad result", book)
 		}
 		for id := uint64(1); id < next.Uint64(); id++ {
 			at := bookMarket{book: book, market: id}
 			svc.mu.Lock()
-			series, known := svc.series[at]
+			_, known := svc.series[at]
 			svc.mu.Unlock()
-			if !known {
-				if series, err = svc.readSeries(ctx, at); err != nil {
-					return bookMarket{}, err
-				}
-				svc.mu.Lock()
-				svc.series[at] = series
-				svc.mu.Unlock()
+			if known {
+				continue
 			}
-			if series == want {
-				return at, nil
+			series, err := svc.readSeries(ctx, at)
+			if err != nil {
+				return err
 			}
+			svc.mu.Lock()
+			svc.series[at] = series
+			svc.mu.Unlock()
 		}
 	}
-	return bookMarket{}, errNoBookForSeries
+	return nil
 }
 
-// readSeries is markets(id)'s future and sub id, as "future:subId".
+// readEnabled reads markets(id).enabled, the struct's last word (OnchainBook.Market, word 12).
+func (svc *bookDepthService) readEnabled(ctx context.Context, at bookMarket) (bool, error) {
+	result, err := svc.chain.ethCall(ctx, at.book, "0x"+selectorBookMarkets+fmt.Sprintf("%064x", at.market))
+	if err != nil {
+		return false, fmt.Errorf("read %s markets(%d): %w", at.book, at.market, err)
+	}
+	raw := strings.TrimPrefix(result, "0x")
+	if len(raw) < 13*64 {
+		return false, fmt.Errorf("read %s markets(%d): short result", at.book, at.market)
+	}
+	return strings.TrimLeft(raw[12*64:13*64], "0") != "", nil
+}
+
 func (svc *bookDepthService) readSeries(ctx context.Context, at bookMarket) (string, error) {
 	result, err := svc.chain.ethCall(ctx, at.book, "0x"+selectorBookMarkets+fmt.Sprintf("%064x", at.market))
 	if err != nil {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -29,11 +30,14 @@ func TestTheQuoteEncodingIsCasts(t *testing.T) {
 }
 
 // fakeBookChain answers nextMarketId and markets(id) per book from `series` (book -> its markets' {future, subId}, in
-// id order), and quote() with a flat fill, recording the market id each quote asked for.
+// id order; every market enabled unless `disabled[book][id]`), and quote() with a flat fill, recording the market id
+// each quote asked for.
 type fakeBookChain struct {
 	series       map[string][][2]string
+	disabled     map[string]map[int64]bool
 	calls        int
 	quoteMarkets []uint64
+	quoteBooks   []string
 }
 
 func (f *fakeBookChain) ethCall(_ context.Context, book string, data string) (string, error) {
@@ -46,12 +50,17 @@ func (f *fakeBookChain) ethCall(_ context.Context, book string, data string) (st
 		id, _ := new(big.Int).SetString(data[2+8:], 16)
 		s := markets[id.Int64()-1]
 		subID, _ := new(big.Int).SetString(s[1], 10)
+		enabled := 1
+		if f.disabled[book][id.Int64()] {
+			enabled = 0
+		}
 		return "0x" + strings.Repeat("0", 24) + strings.TrimPrefix(s[0], "0x") + strings.Repeat("0", 64) +
-			fmt.Sprintf("%064x", subID) + strings.Repeat("0", 64*10), nil
+			fmt.Sprintf("%064x", subID) + strings.Repeat("0", 64*9) + fmt.Sprintf("%064x", enabled), nil
 	}
 	// quote: fill the asked amount at 0.000688 with a 1.03 fee
 	market, _ := new(big.Int).SetString(data[2+8+64:2+8+64*2], 16)
 	f.quoteMarkets = append(f.quoteMarkets, market.Uint64())
+	f.quoteBooks = append(f.quoteBooks, book)
 	amount, _ := new(big.Int).SetString(data[2+8+64*4:2+8+64*5], 16)
 	return "0x" + fmt.Sprintf("%064x", amount) + fmt.Sprintf("%064x", big.NewInt(688_000_000_000_000)) +
 		fmt.Sprintf("%064x", big.NewInt(1_030_000_000_000_000_000)) + fmt.Sprintf("%064x", 1), nil
@@ -114,5 +123,63 @@ func TestDepthFindsAMarketAddedLater(t *testing.T) {
 		if m != 2 {
 			t.Fatalf("quoted market %d for the market-2 series", m)
 		}
+	}
+}
+
+const testV3Book = "0x00000000000000000000000000000000000000b3"
+
+// A series on two books while it moves (v2's market 2, v3's market 1): only the enabled one serves it. When the vault
+// disables the old market and the new one is enabled, the next read (past the cache window) follows, with no restart.
+func TestDepthFollowsTheEnabledMarketAcrossBooks(t *testing.T) {
+	chain := &fakeBookChain{
+		series: map[string][][2]string{
+			testEurcBook: {{eurcFuture, eurc30Nov26}, {eurcFuture, eurc31Dec26}},
+			testV3Book:   {{eurcFuture, eurc31Dec26}},
+		},
+		disabled: map[string]map[int64]bool{testV3Book: {1: true}},
+	}
+	svc := newBookDepthService(chain, []string{testEurcBook, testV3Book})
+	now := time.Unix(1_795_100_000, 0)
+	svc.now = func() time.Time { return now }
+	series := instruments.Metadata{Symbol: "EURC-31DEC26", AssetAddress: eurcFuture, SubID: eurc31Dec26}
+
+	depth, err := svc.depth(context.Background(), series)
+	if err != nil || depth.Book != testEurcBook || depth.MarketID != 2 {
+		t.Fatalf("before the move: %s market %d, %v", depth.Book, depth.MarketID, err)
+	}
+
+	// v3 enabled, v2's market 2 disabled
+	chain.disabled = map[string]map[int64]bool{testEurcBook: {2: true}}
+	now = now.Add(bookDepthCacheTTL + time.Second)
+	chain.quoteBooks = nil
+	depth, err = svc.depth(context.Background(), series)
+	if err != nil || depth.Book != testV3Book || depth.MarketID != 1 {
+		t.Fatalf("after the move: %s market %d, %v", depth.Book, depth.MarketID, err)
+	}
+	for _, b := range chain.quoteBooks {
+		if b != testV3Book {
+			t.Fatalf("quoted %s after the move", b)
+		}
+	}
+
+	// neither enabled: no book serves it
+	chain.disabled = map[string]map[int64]bool{testEurcBook: {2: true}, testV3Book: {1: true}}
+	now = now.Add(bookDepthCacheTTL + time.Second)
+	if _, err := svc.depth(context.Background(), series); err != errNoBookForSeries {
+		t.Fatalf("both disabled: %v", err)
+	}
+}
+
+// Both enabled: refused, never one picked by map order.
+func TestDepthRefusesASeriesOpenOnTwoBooks(t *testing.T) {
+	chain := &fakeBookChain{series: map[string][][2]string{
+		testEurcBook: {{eurcFuture, eurc31Dec26}},
+		testV3Book:   {{eurcFuture, eurc31Dec26}},
+	}}
+	svc := newBookDepthService(chain, []string{testEurcBook, testV3Book})
+	svc.now = func() time.Time { return time.Unix(1_795_100_000, 0) }
+	_, err := svc.depth(context.Background(), instruments.Metadata{Symbol: "EURC-31DEC26", AssetAddress: eurcFuture, SubID: eurc31Dec26})
+	if !errors.Is(err, errSeriesOnTwoBooks) {
+		t.Fatalf("two enabled markets: %v", err)
 	}
 }
