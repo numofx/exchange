@@ -2,6 +2,7 @@ package ordersig
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"strings"
@@ -162,4 +163,83 @@ func keccakConcat(parts [][]byte) []byte {
 		h.Write(p)
 	}
 	return h.Sum(nil)
+}
+
+// BookCustodian.ACT_TYPEHASH: Act with its Grant[] member type appended, as EIP-712 encodes a referenced type.
+const (
+	custodianGrantTypeString = "Grant(address asset,uint256 subId,uint256 positive,uint256 negative)"
+	custodianActTypeString   = "Act(uint256 accountId,address module,bytes data,Grant[] grants,bool persist,uint256 nonce," +
+		"uint64 deadline)" + custodianGrantTypeString
+)
+
+// CustodianGrant mirrors BookCustodian.Grant.
+type CustodianGrant struct {
+	Asset    string
+	SubID    string
+	Positive string
+	Negative string
+}
+
+// CustodianAct mirrors BookCustodian.Action. Data is hex.
+type CustodianAct struct {
+	AccountID string
+	Module    string
+	Data      string
+	Grants    []CustodianGrant
+	Persist   bool
+	Nonce     string
+	Deadline  string
+}
+
+// CustodianActDigest is the digest BookCustodian._verify checks an Act's signature against (BookCustodian._actHash):
+// bytes as their keccak, Grant[] as the keccak of its members' struct hashes.
+func CustodianActDigest(chainID, custodian string, a CustodianAct) ([]byte, error) {
+	data, err := decodeHex(a.Data)
+	if err != nil {
+		return nil, fmt.Errorf("data: %w", err)
+	}
+	grantHashes := make([][]byte, 0, len(a.Grants))
+	for i, g := range a.Grants {
+		words := [][]byte{keccak([]byte(custodianGrantTypeString))}
+		asset, err := encodeAddress(g.Asset)
+		if err != nil {
+			return nil, fmt.Errorf("grants[%d].asset: %w", i, err)
+		}
+		words = append(words, asset)
+		for _, f := range []struct{ name, value string }{{"subId", g.SubID}, {"positive", g.Positive}, {"negative", g.Negative}} {
+			w, err := encodeUint(f.value)
+			if err != nil {
+				return nil, fmt.Errorf("grants[%d].%s: %w", i, f.name, err)
+			}
+			words = append(words, w)
+		}
+		grantHashes = append(grantHashes, keccakConcat(words))
+	}
+	account, err := encodeUint(a.AccountID)
+	if err != nil {
+		return nil, fmt.Errorf("accountId: %w", err)
+	}
+	module, err := encodeAddress(a.Module)
+	if err != nil {
+		return nil, fmt.Errorf("module: %w", err)
+	}
+	nonce, err := encodeUint(a.Nonce)
+	if err != nil {
+		return nil, fmt.Errorf("nonce: %w", err)
+	}
+	if err := fitsBits(a.Deadline, 64); err != nil {
+		return nil, fmt.Errorf("deadline: %w", err)
+	}
+	deadline, err := encodeUint(a.Deadline)
+	if err != nil {
+		return nil, fmt.Errorf("deadline: %w", err)
+	}
+	return custodianDigest(chainID, custodian, keccakConcat([][]byte{
+		keccak([]byte(custodianActTypeString)), account, module, keccak(data), keccakConcat(grantHashes),
+		encodeBool(a.Persist), nonce, deadline,
+	}))
+}
+
+func decodeHex(s string) ([]byte, error) {
+	return hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(s), "0x"))
 }

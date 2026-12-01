@@ -64,3 +64,27 @@ func TestCustodianTakeDigestRefusesOversizedFields(t *testing.T) {
 		t.Fatalf("a deadline past uint64 was accepted: %v", err)
 	}
 }
+
+// Pinned against viem's hashTypedData for the Act the app signs (lib/custodian-orders.ts), which BookCustodian v3's
+// actDigest matched on a Base fork (trading-app scripts/fork-resting-orders.ts).
+func TestCustodianActDigestMatchesViem(t *testing.T) {
+	act := CustodianAct{
+		AccountID: "64", Module: "0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1", Data: "0x00010203", Persist: true,
+		Nonce: "9", Deadline: "1798722000",
+		Grants: []CustodianGrant{{Asset: "0xA74E49b4Ed7cb176bc02ef4D8a1A3240C9aD4272", SubID: "0", Positive: "0", Negative: "50000000000000000"}},
+	}
+	for want, grants := range map[string][]CustodianGrant{
+		"c0b236f4ec5c692f9e6f43f7622f8a1876a8f36a0f6eea4855839247f838cd51": act.Grants,
+		"1423e6a7453f083f7837205e958ae5451df0bc1273b85809339e831cdf6467e9": nil,
+	} {
+		a := act
+		a.Grants = grants
+		digest, err := CustodianActDigest(custodianFixtureChain, custodianFixtureAddress, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := hex.EncodeToString(digest); got != want {
+			t.Fatalf("%d grants: digest %s, want %s", len(grants), got, want)
+		}
+	}
+}

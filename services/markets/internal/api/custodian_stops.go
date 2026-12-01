@@ -56,9 +56,11 @@ const (
 )
 
 type custodianStopRequest struct {
-	Take         *custodianTake `json:"take"`
-	Signature    string         `json:"signature"`
-	TriggerPrice string         `json:"trigger_price"`
+	Take *custodianTake `json:"take"`
+	// Action is a stop as an act on the book (custodian_stop_act.go), in place of Take: it leaves resting orders' cover
+	Action       *custodianAct `json:"action"`
+	Signature    string        `json:"signature"`
+	TriggerPrice string        `json:"trigger_price"`
 }
 
 type custodianStopCancelRequest struct {
@@ -69,9 +71,11 @@ type custodianStopCancelRequest struct {
 }
 
 type custodianStop struct {
-	ID           int64
-	Wallet       string
-	Take         custodianTake
+	ID     int64
+	Wallet string
+	Take   custodianTake
+	// Act is set for a stop held as an act: relayed as one, with Take its decoded order (for the quote and the row)
+	Act          *custodianAct
 	Signature    string
 	TriggerPrice *big.Int
 	Status       string
@@ -193,9 +197,16 @@ func (s *Server) handleCustodianStops(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorBody(err))
 		return
 	}
-	wallet, status, err := svc.authorize(r.Context(), req.Take.AccountID, func() ([]byte, error) {
+	take, digest := req.Take, func() ([]byte, error) {
 		return ordersig.CustodianTakeDigest(svc.chainID, svc.custodian.address, req.Take.typed())
-	}, req.Signature)
+	}
+	if req.Action != nil {
+		decoded, _ := svc.validateAct(req.Action) // validated above
+		take, digest = &decoded, func() ([]byte, error) {
+			return ordersig.CustodianActDigest(svc.chainID, svc.custodian.address, req.Action.typed())
+		}
+	}
+	wallet, status, err := svc.authorize(r.Context(), take.AccountID, digest, req.Signature)
 	if err != nil {
 		writeJSON(w, status, errorBody(err))
 		return
@@ -214,7 +225,7 @@ func (s *Server) handleCustodianStops(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("this wallet already has %d stops armed", armed)})
 		return
 	}
-	stop, err := svc.store.Insert(r.Context(), custodianStop{Wallet: wallet, Take: normalizedTake(*req.Take), Signature: strings.TrimSpace(req.Signature), TriggerPrice: trigger})
+	stop, err := svc.store.Insert(r.Context(), custodianStop{Wallet: wallet, Take: normalizedTake(*take), Act: req.Action, Signature: strings.TrimSpace(req.Signature), TriggerPrice: trigger})
 	if errors.Is(err, errStopExists) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
@@ -308,8 +319,18 @@ func (s *Server) handleCustodianStopCancel(w http.ResponseWriter, r *http.Reques
 // validate checks the stop's shape and policy and returns its trigger price.
 func (svc *custodianStopService) validate(req custodianStopRequest) (*big.Int, error) {
 	t := req.Take
+	if req.Action != nil {
+		if t != nil {
+			return nil, errors.New("send a take or an action, not both")
+		}
+		decoded, err := svc.validateAct(req.Action)
+		if err != nil {
+			return nil, err
+		}
+		t = &decoded
+	}
 	if t == nil {
-		return nil, errors.New("take is required")
+		return nil, errors.New("take or action is required")
 	}
 	if !t.ReduceOnly {
 		return nil, errors.New("a stop must be reduce-only")
@@ -462,8 +483,14 @@ func (svc *custodianStopService) check(ctx context.Context, stop custodianStop, 
 	}
 	slog.Info("custodian_stop_triggered", "id", stop.ID, "wallet", stop.Wallet, "account_id", stop.Take.AccountID,
 		"book_price", avg.String(), "trigger_price", stop.TriggerPrice.String(), "attempt", stop.Attempts+1)
-	take := stop.Take
-	body, err := svc.custodian.submitter.Submit(ctx, custodianRequest{Call: "take", Take: &take, Signature: stop.Signature})
+	request := custodianRequest{Call: "take", Signature: stop.Signature}
+	if stop.Act != nil {
+		request.Call, request.Action = "act", stop.Act
+	} else {
+		take := stop.Take
+		request.Take = &take
+	}
+	body, err := svc.custodian.submitter.Submit(ctx, request)
 	if err != nil {
 		var rejected *executorWithdrawError
 		if errors.As(err, &rejected) {
@@ -507,6 +534,7 @@ func (svc *custodianStopService) check(ctx context.Context, stop custodianStop, 
 // it armed, to be tried again.
 var stopTerminalRevert = map[string]string{
 	"BC_NotReducing":   stopClosed,
+	"OB_NotReducing":   stopClosed,
 	"BC_NotHeld":       stopClosed,
 	"BC_NonceUsed":     stopSpent,
 	"BC_Expired":       stopExpired,
@@ -574,30 +602,45 @@ type pgStopStore struct{ pool *pgxpool.Pool }
 
 const stopColumns = `id, wallet, account_id::text, book, market_id::text, is_buy, amount::text, limit_price::text,
 	min_fill::text, max_fee::text, deadline::text, max_levels, nonce::text, signature, trigger_price::text, status,
-	attempts, coalesce(last_error, ''), coalesce(tx_hash, ''), triggered_at, created_at, updated_at`
+	attempts, coalesce(last_error, ''), coalesce(tx_hash, ''), triggered_at, created_at, updated_at, act_data,
+	coalesce(act_grants, '[]'::jsonb)`
 
 func scanStop(row pgx.Row) (custodianStop, error) {
 	var s custodianStop
 	var trigger string
+	var actData *string
+	var actGrants []custodianGrant
 	err := row.Scan(&s.ID, &s.Wallet, &s.Take.AccountID, &s.Take.Book, &s.Take.MarketID, &s.Take.IsBuy, &s.Take.Amount,
 		&s.Take.LimitPrice, &s.Take.MinFill, &s.Take.MaxFee, &s.Take.Deadline, &s.Take.MaxLevels, &s.Take.Nonce,
-		&s.Signature, &trigger, &s.Status, &s.Attempts, &s.LastError, &s.TxHash, &s.TriggeredAt, &s.CreatedAt, &s.UpdatedAt)
+		&s.Signature, &trigger, &s.Status, &s.Attempts, &s.LastError, &s.TxHash, &s.TriggeredAt, &s.CreatedAt, &s.UpdatedAt,
+		&actData, &actGrants)
 	if err != nil {
 		return s, err
 	}
 	s.Take.ReduceOnly = true
+	if actData != nil {
+		// the act as signed: its account, module, nonce and deadline are the row's own columns
+		s.Act = &custodianAct{AccountID: s.Take.AccountID, Module: s.Take.Book, Data: *actData, Grants: actGrants,
+			Persist: true, Nonce: s.Take.Nonce, Deadline: s.Take.Deadline}
+	}
 	s.TriggerPrice, _ = new(big.Int).SetString(trigger, 10)
 	return s, nil
 }
 
 func (p *pgStopStore) Insert(ctx context.Context, s custodianStop) (custodianStop, error) {
 	t := s.Take
+	var actData *string
+	var actGrants []custodianGrant
+	if s.Act != nil {
+		data := strings.ToLower(strings.TrimSpace(s.Act.Data))
+		actData, actGrants = &data, s.Act.Grants
+	}
 	row := p.pool.QueryRow(ctx, `insert into custodian_stops (wallet, account_id, book, market_id, is_buy, amount,
-		limit_price, min_fill, max_fee, deadline, max_levels, nonce, signature, trigger_price)
+		limit_price, min_fill, max_fee, deadline, max_levels, nonce, signature, trigger_price, act_data, act_grants)
 		values ($1, $2::numeric, $3, $4::numeric, $5, $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10::bigint,
-		$11, $12::numeric, $13, $14::numeric) returning `+stopColumns,
+		$11, $12::numeric, $13, $14::numeric, $15, $16::jsonb) returning `+stopColumns,
 		s.Wallet, t.AccountID, t.Book, t.MarketID, t.IsBuy, t.Amount, t.LimitPrice, t.MinFill, t.MaxFee, t.Deadline,
-		t.MaxLevels, t.Nonce, s.Signature, s.TriggerPrice.String())
+		t.MaxLevels, t.Nonce, s.Signature, s.TriggerPrice.String(), actData, actGrants)
 	stop, err := scanStop(row)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {

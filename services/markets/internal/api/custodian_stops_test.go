@@ -258,7 +258,8 @@ var eoaRPC = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *
 func stopServer(store stopStore, now time.Time) *Server {
 	svc := &custodianStopService{
 		custodian: &custodianService{
-			address: stopFixtureCustodian, books: []string{stopFixtureBook}, chain: ownerChain{wallet: stopFixtureWallet},
+			address: stopFixtureCustodian, books: []string{stopFixtureBook}, assets: []string{testCash},
+			chain:   ownerChain{wallet: stopFixtureWallet},
 			limiter: newWithdrawalLimiter(custodianCallsPerWalletPerMinute), now: func() time.Time { return now },
 		},
 		chainID: "8453", store: store, verifier: ordersig.NewVerifier("8453", stopFixtureCustodian, eoaRPC.URL), quoter: &fakeQuoter{},
@@ -416,5 +417,155 @@ func TestCancelStopNeedsTheWalletsSignature(t *testing.T) {
 	}
 	if rec := cancel(stopFixtureCancelSig); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"cancelled"`) {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The act stop fixture: the same reduce-only sell of 1 contract at limit 0.00065 as stopFixtureTake, as an act on the
+// book (a FillOrKill PlaceOrder, self-trade CancelResting), granting only the fee in cash, nonce 7202612345679,
+// signed with viem by anvil's second key.
+const (
+	stopFixtureActData = "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000024f2beb1aa000000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000aa87bee538000000000000000000000000000000000000000000000000000000000006b359b0000000000000000000000000000000000000000000000000000000000000000ff000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000001a00000000000000000000000000000000000000000000000000000000000000000"
+	stopFixtureActSig  = "0xd88f675a25676e941e2c494bda64c16b33198ab320f126cab397525103edd4713254714d7c92d79e8c9cbf80cfa1b4283ca941550e88bca4d7ddcccdc880384c1c"
+)
+
+func stopFixtureAct() custodianAct {
+	return custodianAct{
+		AccountID: "64", Module: "0x22B2c34c00000000000000000000000000000001", Data: stopFixtureActData,
+		Grants:  []custodianGrant{{Asset: "0xA74E49b4Ed7cb176bc02ef4D8a1A3240C9aD4272", SubID: "0", Positive: "0", Negative: "3000000000000000"}},
+		Persist: true, Nonce: "7202612345679", Deadline: "1798675200",
+	}
+}
+
+func postActStop(t *testing.T, server *Server, act custodianAct, sig string) *httptest.ResponseRecorder {
+	t.Helper()
+	body, _ := json.Marshal(custodianStopRequest{Action: &act, Signature: sig, TriggerPrice: stopFixtureTrigger})
+	rec := httptest.NewRecorder()
+	server.handleCustodianStops(rec, httptest.NewRequest(http.MethodPost, "/custodian/stops", bytes.NewReader(body)))
+	return rec
+}
+
+func TestDecodeBookPlaceReadsTheSignedOrder(t *testing.T) {
+	o, err := decodeBookPlace(stopFixtureActData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.MarketID.String() != "2" || o.AccountID.String() != "64" || o.IsBuy || o.Amount.String() != "1000000000000000000" ||
+		o.Price.String() != "650000000000000" || o.OrderType != bookOrderFillOrKill || !o.ReduceOnly ||
+		o.MaxFee.String() != "3000000000000000" || o.Deadline.String() != "1798675200" || o.MaxLevels != 255 {
+		t.Fatalf("decoded %+v", o)
+	}
+	for _, bad := range []string{"0x", "0x12", stopFixtureActData[:200], "0x" + strings.Repeat("0", 63) + "1" + stopFixtureActData[66:]} {
+		if _, err := decodeBookPlace(bad); err == nil {
+			t.Errorf("decoded %.20s…", bad)
+		}
+	}
+}
+
+// A stop held as an act is armed like a take, stored with its act, and relayed as the act, unchanged.
+func TestAnActStopIsArmedAndRelayedAsTheAct(t *testing.T) {
+	store := &memStopStore{}
+	server := stopServer(store, time.Unix(1796083200, 0))
+	rec := postActStop(t, server, stopFixtureAct(), stopFixtureActSig)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	var view stopView
+	_ = json.Unmarshal(rec.Body.Bytes(), &view)
+	if view.Side != "sell" || view.Amount != "1" || view.LimitPrice != "0.00065" || view.TriggerPrice != "0.00068" {
+		t.Fatalf("view %+v", view)
+	}
+	stored := store.stops[0]
+	if stored.Act == nil || stored.Act.Data != stopFixtureActData || stored.Take.Nonce != "7202612345679" || stored.Take.Book != stopFixtureBook {
+		t.Fatalf("stored %+v", stored)
+	}
+
+	// fired: the act goes to the executor as signed
+	svc := server.custodianStops
+	sub := &scriptedSubmitter{outcomes: []func() (json.RawMessage, error){receipt("success")}}
+	svc.custodian.submitter = sub
+	svc.quoter = &fakeQuoter{avg: "0.00067"}
+	svc.tick(context.Background())
+	if len(sub.sent) != 1 {
+		t.Fatalf("relayed %d", len(sub.sent))
+	}
+	sent := sub.sent[0]
+	if sent.Call != "act" || sent.Take != nil || sent.Action == nil || sent.Action.Data != stopFixtureActData ||
+		!sent.Action.Persist || len(sent.Action.Grants) != 1 || sent.Signature != stopFixtureActSig {
+		t.Fatalf("relayed %+v", sent)
+	}
+	digest, _ := ordersig.CustodianActDigest("8453", stopFixtureCustodian, sent.Action.typed())
+	want, _ := ordersig.CustodianActDigest("8453", stopFixtureCustodian, stopFixtureAct().typed())
+	if !bytes.Equal(digest, want) {
+		t.Fatal("the relayed act is not the act the wallet signed")
+	}
+}
+
+func TestAnActStopThatCouldCoverOrWipeTheSeriesIsRefused(t *testing.T) {
+	server := stopServer(&memStopStore{}, time.Unix(1796083200, 0))
+	cases := map[string]func(*custodianAct, *string){
+		// a grant on the series future would replace resting orders' cover
+		"deposit assets": func(a *custodianAct, _ *string) {
+			a.Grants = append(a.Grants, custodianGrant{Asset: "0xcACEe66ad41fD1472a47D7D5Fe372FFbFac9AA75", SubID: "1798725600", Positive: "0", Negative: "1"})
+		},
+		"must persist":      func(a *custodianAct, _ *string) { a.Persist = false },
+		"not a book traded": func(a *custodianAct, _ *string) { a.Module = "0x00000000000000000000000000000000000000ba" },
+		"account":           func(a *custodianAct, _ *string) { a.AccountID = "65" },
+		"book Place":        func(a *custodianAct, _ *string) { a.Data = "0x" + strings.Repeat("0", 63) + "1" + a.Data[66:] },
+		"wallet's":          func(a *custodianAct, _ *string) { a.Nonce = "1" },
+		"not both":          nil,
+	}
+	for want, mutate := range cases {
+		act, sig := stopFixtureAct(), stopFixtureActSig
+		var rec *httptest.ResponseRecorder
+		if mutate == nil {
+			take := stopFixtureTake()
+			body, _ := json.Marshal(custodianStopRequest{Take: &take, Action: &act, Signature: sig, TriggerPrice: stopFixtureTrigger})
+			rec = httptest.NewRecorder()
+			server.handleCustodianStops(rec, httptest.NewRequest(http.MethodPost, "/custodian/stops", bytes.NewReader(body)))
+		} else {
+			mutate(&act, &sig)
+			rec = postActStop(t, server, act, sig)
+		}
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: %d %s", want, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// An act stop survives the store: its data and grants come back as signed, so the relay sends the signed act.
+func TestPgStopStoreKeepsAnActStopsAct(t *testing.T) {
+	pool := openTestPool(t)
+	ctx := context.Background()
+	wsApplyMigrations(ctx, t, pool)
+	if _, err := pool.Exec(ctx, `delete from custodian_stops`); err != nil {
+		t.Fatal(err)
+	}
+	store := &pgStopStore{pool: pool}
+	trigger, _ := new(big.Int).SetString(stopFixtureTrigger, 10)
+	act := stopFixtureAct()
+	server := stopServer(store, time.Unix(1796083200, 0))
+	take, err := server.custodianStops.validateAct(&act)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Insert(ctx, custodianStop{Wallet: stopFixtureWallet, Take: normalizedTake(take), Act: &act, Signature: stopFixtureActSig, TriggerPrice: trigger}); err != nil {
+		t.Fatal(err)
+	}
+	armed, err := store.Armed(ctx, 10)
+	if err != nil || len(armed) != 1 || armed[0].Act == nil {
+		t.Fatalf("armed %+v %v", armed, err)
+	}
+	got, _ := ordersig.CustodianActDigest("8453", stopFixtureCustodian, armed[0].Act.typed())
+	want, _ := ordersig.CustodianActDigest("8453", stopFixtureCustodian, act.typed())
+	if !bytes.Equal(got, want) {
+		t.Fatalf("stored act %+v is not the signed one", armed[0].Act)
+	}
+	// a take stop reads back with no act
+	if _, err := store.Insert(ctx, custodianStop{Wallet: stopFixtureWallet, Take: normalizedTake(stopFixtureTake()), Signature: stopFixtureSig, TriggerPrice: trigger}); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := store.Armed(ctx, 10)
+	if len(all) != 2 || all[1].Act != nil {
+		t.Fatalf("the take stop gained an act: %+v", all[1])
 	}
 }

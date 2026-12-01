@@ -11,6 +11,7 @@ import {
   buildCustodianCall,
   custodianAbi,
   custodianRequestSchema,
+  isReduceOnlyFillOrKill,
 } from './custodian.js';
 import { openedAccountId } from './executor.js';
 
@@ -181,6 +182,26 @@ test('an act on a module that is not a relayed book, for account 0, or not for t
   const grant = { asset: CASH, sub_id: '0', positive: '0', negative: '1' };
   assert.throws(() => act({ grants: [grant, grant, grant, grant, grant] }));
   assert.throws(() => act({ data: `0x${'00'.repeat(2049)}` }));
+});
+
+// The stop fixture markets-service pins (custodian_stops_test.go): a reduce-only FillOrKill sell placed on the book.
+const STOP_ACT_DATA =
+  '0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000024f2beb1aa000000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000aa87bee538000000000000000000000000000000000000000000000000000000000006b359b0000000000000000000000000000000000000000000000000000000000000000ff000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000001a00000000000000000000000000000000000000000000000000000000000000000';
+
+test('a held stop as an act (a reduce-only FillOrKill place) may run to 120 days; any other act keeps 600s', () => {
+  const day = 86_400;
+  assert.equal(isReduceOnlyFillOrKill(STOP_ACT_DATA), true);
+  const call = buildCustodianCall(act({ data: STOP_ACT_DATA, deadline: String(NOW + 30 * day) }), policy);
+  assert.equal(call.functionName, 'act');
+  refused(() => buildCustodianCall(act({ data: STOP_ACT_DATA, deadline: String(NOW + 120 * day + 1) }), policy), /10368000s/);
+  // not reduce-only, or not a decodable place: the 600s bound
+  // reduceOnly is the tuple's 7th word: after action, offset, length (3 words) and the tuple's own offset (1)
+  const at = 2 + (4 + 6) * 64;
+  assert.equal(STOP_ACT_DATA.slice(at, at + 64), `${'0'.repeat(63)}1`);
+  const opening = `${STOP_ACT_DATA.slice(0, at + 63)}0${STOP_ACT_DATA.slice(at + 64)}`;
+  assert.equal(isReduceOnlyFillOrKill(opening), false);
+  refused(() => buildCustodianCall(act({ data: opening, deadline: String(NOW + 30 * day) }), policy), /600s/);
+  refused(() => buildCustodianCall(act({ data: '0x1234', deadline: String(NOW + 30 * day) }), policy), /600s/);
 });
 
 test('a reduce-only take (a stop loss the venue holds) may run to 120 days, and no further', () => {

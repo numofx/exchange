@@ -1,4 +1,4 @@
-import { getAddress, parseAbi } from 'viem';
+import { decodeAbiParameters, getAddress, parseAbi } from 'viem';
 import { z } from 'zod';
 
 /**
@@ -218,8 +218,10 @@ export function buildCustodianCall(request: CustodianRequest, policy: CustodianP
       }
       if (BigInt(x.account_id) === 0n) throw new CustodianRejectedError('account_id must not be 0');
       deadlineOk(BigInt(x.deadline), now, 'act deadline');
-      if (BigInt(x.deadline) > BigInt(now + MAX_TAKE_DEADLINE_SECONDS)) {
-        throw new CustodianRejectedError(`act deadline is more than ${MAX_TAKE_DEADLINE_SECONDS}s away`);
+      // a held stop loss (a reduce-only FillOrKill place) may run as long as a reduce-only take; any other act not
+      const maxAhead = isReduceOnlyFillOrKill(x.data) ? MAX_REDUCE_ONLY_DEADLINE_SECONDS : MAX_TAKE_DEADLINE_SECONDS;
+      if (BigInt(x.deadline) > BigInt(now + maxAhead)) {
+        throw new CustodianRejectedError(`act deadline is more than ${maxAhead}s away`);
       }
       const action = {
         accountId: BigInt(x.account_id),
@@ -299,6 +301,45 @@ export function buildCustodianCall(request: CustodianRequest, policy: CustodianP
         ],
       };
     }
+  }
+}
+
+const PLACE_ORDER = [
+  {
+    type: 'tuple',
+    components: [
+      { name: 'marketId', type: 'uint256' },
+      { name: 'accountId', type: 'uint256' },
+      { name: 'isBuy', type: 'bool' },
+      { name: 'amount', type: 'uint256' },
+      { name: 'price', type: 'uint256' },
+      { name: 'orderType', type: 'uint8' },
+      { name: 'reduceOnly', type: 'bool' },
+      { name: 'expiry', type: 'uint64' },
+      { name: 'maxFee', type: 'uint256' },
+      { name: 'deadline', type: 'uint64' },
+      { name: 'maxLevels', type: 'uint16' },
+      { name: 'selfTradeMode', type: 'uint8' },
+      { name: 'managerData', type: 'bytes' },
+    ],
+  },
+] as const;
+/** OnchainBook.CustodianAction.Place and OrderType.FillOrKill */
+const BOOK_PLACE = 0;
+const FILL_OR_KILL = 3;
+
+/**
+ * Whether an act's data is a book Place of a reduce-only FillOrKill order: a stop loss, which can only shrink a
+ * position, all at once or not at all. Anything that does not decode as one is not.
+ */
+export function isReduceOnlyFillOrKill(data: string): boolean {
+  try {
+    const [action, args] = decodeAbiParameters([{ type: 'uint8' }, { type: 'bytes' }], data as `0x${string}`);
+    if (action !== BOOK_PLACE) return false;
+    const [order] = decodeAbiParameters(PLACE_ORDER, args);
+    return order.reduceOnly && order.orderType === FILL_OR_KILL;
+  } catch {
+    return false;
   }
 }
 
