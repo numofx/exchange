@@ -47,7 +47,10 @@ word_address, word_uint, digest = pb.word_address, pb.word_uint, pb.digest
 
 ALLOW, ENABLE, RETIRE = "allow", "enable", "retire"
 BOOK_TAKE = "0x1D1FcAa8C1677dF51dda4F26bc391B91b98dEBE3"  # contracts/execution/deployments/8453/BOOK_TAKE_MODULE.json
-CUSTODIAN = "0xD8EBF2216Fd4ECA79272E76ad22131592EA0dfd6"  # BOOK_CUSTODIAN.json
+CUSTODIAN = "0xD8EBF2216Fd4ECA79272E76ad22131592EA0dfd6"  # BOOK_CUSTODIAN.json: the first; allow/enable queued v3 here
+# BookCustodian v3 (BOOK_CUSTODIAN_V3.json, 2026-12-01): v3 allowed from its constructor, the app's custodian since. The
+# retire gate reads it; the first custodian's queue for v3 is moot, and retire disallows the old books there.
+APP_CUSTODIAN_FILE = "BOOK_CUSTODIAN_V3.json"
 KIND_BOOK, KIND_MODULE = 2, 3  # BookCustodian.Kind
 GRACE_SEC = 7 * 24 * 3600
 # the v2 books and their 31DEC26 markets, which v3 replaces
@@ -186,7 +189,7 @@ def depth_verdict(served: dict[str, tuple[str, int]], v3book: str, want: dict[st
   return Gate("depth", not bad, "; ".join(bad) or "/book-depth serves v3 for both symbols: the app routes there")
 
 
-def gate_retire(chain: Chain, d: dict, v3book: str, markets_url: str) -> list[Gate]:
+def gate_retire(chain: Chain, d: dict, v3book: str, markets_url: str, app_custodian: str = CUSTODIAN) -> list[Gate]:
   now = chain.head()
   problems = []
   for market, (key, _, _) in v3.MARKETS.items():
@@ -204,7 +207,7 @@ def gate_retire(chain: Chain, d: dict, v3book: str, markets_url: str) -> list[Ga
     gates.append(depth_verdict(served, v3book, want))
   except Exception as exc:  # noqa: BLE001
     gates.append(Gate("depth", False, f"/book-depth unreadable: {str(exc)[:100]}"))
-  allowed = all(chain.word(CUSTODIAN, selector("allowed") + word_uint(k) + word_address(v3book)) for k in (KIND_BOOK, KIND_MODULE)) \
+  allowed = all(chain.word(app_custodian, selector("allowed") + word_uint(k) + word_address(v3book)) for k in (KIND_BOOK, KIND_MODULE)) \
     and chain.word(BOOK_TAKE, selector("allowedBooks") + word_address(v3book))
   gates.append(Gate("allowed", bool(allowed), "the custodian and the take module allow v3" if allowed
                     else "v3 is not allowed on the custodian or the take module: allow and enable first"))
@@ -255,7 +258,9 @@ def main() -> int:
       etas = {name: chain.word(CUSTODIAN, selector("eta") + word_uint(k) + word_address(v3book)) for name, k in kinds}
       on = {name: chain.word(CUSTODIAN, selector("allowed") + word_uint(k) + word_address(v3book)) == 1 for name, k in kinds}
       return [gate_custody(chain, vault), eta_verdict(etas, chain.head(), on)]
-    return [gate_custody(chain, vault)] + gate_retire(chain, d, v3book, markets_url)
+    app = args.dir / APP_CUSTODIAN_FILE
+    app_custodian = json.loads(app.read_text())["custodian"] if app.exists() else CUSTODIAN
+    return [gate_custody(chain, vault)] + gate_retire(chain, d, v3book, markets_url, app_custodian)
 
   current = gates()
   passed = report(current)
