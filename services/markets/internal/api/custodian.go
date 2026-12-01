@@ -33,8 +33,8 @@ const (
 
 	custodianCallsPerWalletPerMinute = 20
 	custodianMaxAccountsListed       = 20
-	// publicnode caps eth_getLogs at 50,000 blocks.
-	custodianLogChunk    = 40_000
+	// SolidRPC caps eth_getLogs at 30,000 blocks (publicnode at 50,000).
+	custodianLogChunk    = 25_000
 	custodianIndexPeriod = 10 * time.Second
 )
 
