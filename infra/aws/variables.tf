@@ -99,7 +99,11 @@ variable "image_markets" {
   # migration). Rollback is 238951251bde, in one apply.
   # 2026-12-01: main 7bbdebd6 (POST /custodian relays act: resting orders on the books from custody). Rollback is
   # 15c0740dc38f, in one apply.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:7bbdebd6bb9b"
+  # 2026-12-01: main b2438c18 (custodian log index in 25,000-block chunks, inside SolidRPC's getLogs cap), deployed with
+  # SSM /numo/exchange/rpc_url moved from https://mainnet.base.org to SolidRPC (version 3): the load-balanced public
+  # endpoint served mined txs before their receipts and rate-limited getLogs. Rollback is 7bbdebd6bb9b, and the SSM
+  # value back to https://mainnet.base.org, in one apply.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:b2438c1868f0"
 }
 
 variable "image_execution" {
@@ -123,7 +127,9 @@ variable "image_execution" {
   # 2026-12-01: main 23895125 (a reduce-only custodian take may run to 120 days: held stop losses). Rollback is
   # f52cc9490002, in one apply.
   # 2026-12-01: main 7bbdebd6 (relays BookCustodian.act on a book). Rollback is 238951251bde, in one apply.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/execution:7bbdebd6bb9b"
+  # 2026-12-01: main b2438c18 (fc6a72aa: receipt waits poll on a lagging node instead of throwing; every relayed
+  # custodian call that landed had answered 500), with RPC_URL on SolidRPC as above. Rollback is 7bbdebd6bb9b.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/execution:b2438c1868f0"
 }
 
 variable "secret_backend" {
