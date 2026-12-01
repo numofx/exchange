@@ -41,8 +41,13 @@ the only place the box's real state is written down. Newest first.
   64,531,533. The key was read from SSM into the command only and checked to derive to `0x0AbA…12e5` before sending.
   Read back: the keeper's next push landed; `getForwardPrice(1798729200)` 1.091235 (confidence 1), the series' mark
   updated at 1796096691; ~0.0000009 ETH a push.
-- **Next:** the maker move (`MM_BOOK_MARKET_ID`
-  2 in `market-maker-book-v2.tf`, its reference market stays 2: the engine's EUR market) and a canary take.
+- **Maker moved** (ECS, terraform from `main` at `ce44efcd`, Terraform 1.13.3; plan read first: the only change
+  `MM_BOOK_MARKET_ID` "1" -> "2" on `market-maker-book-v2`, task definition 6 -> 7). Applied 03:53 UTC; the old task
+  `15149453…` STOPPED (`wait-for-rollout.sh`) by 03:56:37, the new one running from 03:54:55. Read back: `makers(2)` =
+  [58], `splines(2, 58)` active and self-priced, mid 1,091,220 ticks (the forward 1.091235), ttl 30. C0 test 3: `quote`
+  with no account on market 2 fills 3,012 EURC a side (buy avg 1.094056, sell 1.088384). **EURC-31DEC26 is quoted on
+  the OnchainBook.**
+- **Next:** the canary take (#57, 5 EURC and back) and the tape check.
 
 ## 2026-11-21 ~20:45 UTC: #56's 149.986606 USDC moved to #58 (cast send from a laptop, MM wallet 0x3448…B47B; not the ops box)
 
