@@ -52,7 +52,7 @@ contract DeployBookCustodian is Utils {
   address[] internal assets;
   address internal deployer;
 
-  function run() external {
+  function run() external virtual {
     loadAndCheck();
     uint deployerPrivateKey = vm.envUint("PRIVATE_KEY");
     deployer = vm.addr(deployerPrivateKey);
@@ -64,7 +64,7 @@ contract DeployBookCustodian is Utils {
     _writeArtifact(custodian, deployerNonce);
   }
 
-  function loadAndCheck() public {
+  function loadAndCheck() public virtual {
     engine = vm.parseJsonAddress(_readDeploymentFile("MARGIN_ENGINE_V2"), ".manager");
     cash = vm.parseJsonAddress(_readDeploymentFile("MARGIN_ENGINE_V2"), ".cash");
     delete books;
@@ -101,7 +101,12 @@ contract DeployBookCustodian is Utils {
     custodian = new BookCustodian(ISubAccounts(subAccounts), IAsset(cash), EXPECTED_VAULT, kinds, targets);
   }
 
-  function initialAllowlist() public view returns (BookCustodian.Kind[] memory kinds, address[] memory targets) {
+  function initialAllowlist()
+    public
+    view
+    virtual
+    returns (BookCustodian.Kind[] memory kinds, address[] memory targets)
+  {
     uint n = 1 + books.length + assets.length;
     kinds = new BookCustodian.Kind[](n);
     targets = new address[](n);
@@ -114,7 +119,7 @@ contract DeployBookCustodian is Utils {
     }
   }
 
-  function assertDeployment(BookCustodian c) public view {
+  function assertDeployment(BookCustodian c) public view virtual {
     if (address(c.subAccounts()) != subAccounts) revert("subAccounts mismatch");
     if (address(c.cash()) != cash) revert("cash mismatch");
     if (c.owner() != EXPECTED_VAULT) revert("owner is not the vault");
@@ -133,7 +138,7 @@ contract DeployBookCustodian is Utils {
     if (c.DELAY() != 48 hours || c.GRACE() != 7 days) revert("timelock constants");
   }
 
-  function _writeArtifact(BookCustodian c, uint deployerNonce) internal {
+  function _writeArtifact(BookCustodian c, uint deployerNonce) internal virtual {
     string memory k = "book-custodian";
     vm.serializeAddress(k, "custodian", address(c));
     vm.serializeAddress(k, "subAccounts", subAccounts);
