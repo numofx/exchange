@@ -146,7 +146,7 @@ delta is negative, so `_assessRisk` — and every feed read — is skipped. Fund
 book is halted; only balance-reducing paths (trades, withdrawals) surface a stale feed. That is why
 the six-day feed outage was invisible.
 
-### OnchainBook v3 (both pairs) — DEPLOYED 2026-12-01, closed; vault setup pending
+### OnchainBook v3 (both pairs) — LIVE 2026-12-01 14:49 UTC (both makers, the app's book)
 
 `deployments/8453/ONCHAIN_BOOK_V3.json`; run-sheet `docs/onchain-book-v3-runsheet.md`. Resting FIFO orders and
 self-priced splines in one take; replaces the v2 EURC book (`0x83C5…89d5`) and the cNGN book (`0x5a35…8Bd4`) once the
@@ -164,6 +164,14 @@ makers move (after BookCustodian's 48 h queue).
   disabled until the enable batch.
 - **Deployed** at block 64,710,358 by `0x971C…2e9c` (keystore `jason`, `USED_DEPLOYER`), nonces 65–79, all listed in
   `DEPLOYER_AUDITED_TXS.json`. Nominated to the vault; setup (accept, allow both makers) pending.
+
+### BookCustodian v3 — DEPLOYED 2026-12-01 (the app's custodian for OnchainBook v3)
+
+`0x082e3Ad31D198fE4e04bD7ade5320B380DFA062C` (`deployments/8453/BOOK_CUSTODIAN_V3.json`), block 64,734,731, by `0x971C…`
+(nonce 80, audited). The same contract as the first custodian `0xD8EB…dfd6`; its constructor allowlist (no 48 h queue):
+engine v2, OnchainBook v3 as Book, Module and KeyModule, cash and the EURC escrow. Owner's decision: not to wait out the
+first custodian's queue for v3. The first custodian stays deployed: its 7 accounts held 31.85 USDC (#64, the owner's), no
+positions; each wallet can `exit` it at any time.
 
 ### MarginEngine v2 — DEPLOYED 2026-10-27, set up 2026-10-27, closed (enable pending)
 

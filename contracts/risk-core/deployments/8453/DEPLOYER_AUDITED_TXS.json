@@ -212,6 +212,11 @@
       "nonce": 79,
       "hash": "0x47b995b760203e986048f018727effa5e9789a8bc631ee970b226d10c3b99ad3",
       "note": "deploy-onchain-book-v3.s.sol, 2026-12-01 (owner, keystore jason): CREATE OnchainBookRouter 0xd1ae597a70f15ee906a7c6c1f4f1e4e94a519d9a"
+    },
+    {
+      "nonce": 80,
+      "hash": "0x21f35b54860831c4d9abe5efcd41bf59530828c0b0e1f755fde1602d886cc1a3",
+      "note": "deploy-book-custodian-v3.s.sol, 2026-12-01 (owner, keystore jason): CREATE BookCustodian 0x082e3Ad31D198fE4e04bD7ade5320B380DFA062C (owner the vault; allowed: engine v2, OnchainBook v3 as Book/Module/KeyModule, cash and the EURC asset)"
     }
   ],
   "others": [
