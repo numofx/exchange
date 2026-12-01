@@ -5,6 +5,31 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-01 03:25 UTC: EURC-31DEC26 book market 2 proposed; exchange-ops audited-tx list refreshed; EURC-31DEC26 relayer found empty (SSM)
+
+- **Found (read only, SSM):** `numo-future-feeds-v3@eurc-31dec26` runs, but every forward push since 2026-11-29 09:08
+  UTC fails `gas required exceeds allowance (31205)`: its relayer `0x35eeBd8E94F9c4a6b13EBa9fD676f7d0fDa8bDD5` (SSM
+  `forward_relayer_key_v3_eurc_canary`, the EURC canary's key) holds 0.000000187 ETH. The series' mark is ~42 h old
+  and the forward feed reverts `BLF_DataTooOld` for 1798729200, so the book maker cannot price 31DEC26 until it is
+  funded. Its `forward-mark-late` alert fired throughout and reached no one. The 30NOV26 keepers show only RPC
+  `HTTP request failed` blips. **Not fixed: funding is the owner's.** The keeper retries every ~16 s; no restart needed.
+- **Changed:** `/home/ec2-user/exchange-ops/contracts/risk-core/deployments/8453/DEPLOYER_AUDITED_TXS.json` replaced
+  with `main`'s (sha256 `b446993d…`, was `4373cbe3…` at the checkout's `643fa10a`). The proposer's parity gate failed
+  on the box only: its list predates the BookCustodian deploy (deployer nonce 18, audited in `f6390d1b`). One file,
+  not a checkout: the checkout carries an uncommitted `check_signer_balance.py` that `main` also changed. **Undo:**
+  `git -C /home/ec2-user/exchange-ops checkout -- contracts/risk-core/deployments/8453/DEPLOYER_AUDITED_TXS.json`.
+- **Dry run on the box** (`propose_onchain_book_batch.py --book eurc --market 2 --expiry 1798729200
+  book-add-market`): all seven gates passed after the refresh; the same three digests as on the laptop and as the
+  anvil rehearsal at head (`createMarket` 168,966 gas; `quote` with no account 3,012 EURC a side).
+- **Proposed** as transient unit `numo-onchain-book-eurc-31dec26-add` (`systemd-run --uid=ec2-user`,
+  `run-with-ssm-mark.sh`), one action at a time:
+  - 0 `createMarket(future, 1798729200, engine, adapter, 1e12, 1e15)`: MPCVault `795bfc55-33af-4db8-af98-fc92d14e2087`,
+    digest `0xe730b0cc…f7769b`. Awaiting approval.
+  - 1 `setMarketParams(2, 5 bps, 1, 3600, 10, false)`, digest `0xa745bd7e…ba051`, and 2 `setSelfPricedTtlCap(2, 60)`,
+    digest `0xbbe0f68a…36720`: proposed by the unit after the one before lands.
+- **Next:** approve 0–2; fund the 31DEC26 relayer; `book-enable --market 2`; then the maker move (`MM_BOOK_MARKET_ID`
+  2 in `market-maker-book-v2.tf`, its reference market stays 2: the engine's EUR market) and a canary take.
+
 ## 2026-11-21 ~20:45 UTC: #56's 149.986606 USDC moved to #58 (cast send from a laptop, MM wallet 0x3448…B47B; not the ops box)
 
 - **Why:** the v1 OnchainBook maker (`market-maker-book`, account #56) was retired the same day (owner; infra
