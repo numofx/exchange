@@ -31,7 +31,11 @@ locals {
     # The spot makers (#42, #43) likewise since 2026-11-19, when both were stopped and emptied: $0 accounts read red.
     [var.desired_count_market_maker > 0 ? var.mm_subaccount_id : "", var.desired_count_market_maker_future > 0 ? var.mm_future_subaccount_id : "",
     var.desired_count_market_maker_eurc > 0 ? var.mm_eurc_subaccount_id : ""],
-    [for k in sort(keys(var.mm_future_v2_subaccount_ids)) : var.mm_future_v2_subaccount_ids[k]],
+    # The v2 futures makers (#39, #40) only while they run: both were stopped and emptied into the book makers on
+    # 2026-11-17/18, and #40's $10.33 sat 33 cents over the value floor. The book makers (#60 cNGN, #58 EURC) hold
+    # the size since and run on the ops box, so they are watched whatever their ECS count (the box canary too).
+    [for k in sort(keys(var.mm_future_v2_subaccount_ids)) : var.desired_count_market_maker_future_v2[k] > 0 ? var.mm_future_v2_subaccount_ids[k] : ""],
+    [var.onchain_book_cngn_maker_account_id, var.onchain_book_v2_maker_account_id],
     [var.mm_options_subaccount_id],
   ))
 }
@@ -481,7 +485,7 @@ resource "aws_ecs_task_definition" "execution" {
       # cannot leave the canary watching an emptied account. Each account is probed through its own
       # manager, and wrapper backing sums the SRM's credit and the engine's (OTHER_MANAGERS): with
       # the SRM alone, the cNGN escrow read 396,131.97 cNGN short for five days while backed 1:1. Since
-      # 2026-10-31 that includes MarginEngine v2 and its makers' accounts (#39, #40): see local.canary_*.
+      # 2026-10-31 that includes MarginEngine v2 and its makers' accounts (#60, #58 since 2026-12-02): see local.canary_*.
       { name = "SETTLEMENT_CANARY_MANAGER", value = var.cngn_perp_srm_address },
       { name = "SETTLEMENT_CANARY_OTHER_MANAGERS", value = join(",", local.canary_other_managers) },
       { name = "SETTLEMENT_CANARY_ACCOUNTS", value = join(",", local.canary_accounts) },
