@@ -1,32 +1,28 @@
+<img src="contracts/risk-core/docs/imgs/overall/numo.svg" alt="numo" width="240">
+
 # exchange
 
-Numo Base-EVM exchange: onchain contracts + offchain services, in one monorepo.
+Numo on Base: contracts, services and infra.
 
-## Layout
-
-| Path | What | Origin (archived) |
-|------|------|-------------------|
-| `contracts/risk-core` | Risk engine & deliverable FX-futures contracts | [`numofx/risk-core`](https://github.com/numofx/risk-core) |
-| `contracts/execution` | Matching / TradeModule / RFQ | [`numofx/execution-contracts`](https://github.com/numofx/execution-contracts) |
-| `services/markets` | Markets service (Go) | [`numofx/markets-service`](https://github.com/numofx/markets-service) |
-| `services/execution` | `matching-executor` signing bot | [`numofx/execution-service`](https://github.com/numofx/execution-service) |
-| `packages/abis` | `@numo/abis` — generated ABIs + deployment addresses | — |
-
-The four origin repos were consolidated here on 2026-07-19 (git-subtree merge, history
-preserved) and are now **archived / read-only**. `numofx/exchange` is the canonical repo —
-push here, not to the archived originals.
-
-`services/execution` imports contract ABIs and addresses from `@numo/abis` rather than
-reading a sibling contracts directory; the package's generated output is committed so the
-service builds without a Solidity toolchain and every ABI change is visible in the diff.
+| Path | What |
+|------|------|
+| `contracts/risk-core` | Subaccounts, assets, margin engines, feeds |
+| `contracts/execution` | Matching, trade modules, books, custody |
+| `services/markets` | Markets API + matcher (Go) |
+| `services/execution` | `matching-executor`: submits matches onchain |
+| `services/perp-feeds` | Price, forward and vol publishers |
+| `services/perp-keeper` | Liquidation keeper |
+| `services/cngn-rate` | cNGN reference rate |
+| `services/rebalance` | cNGN buyback for the market maker |
+| `packages/abis` | `@numo/abis`: ABIs + addresses |
+| `packages/kms-signer` | `@numo/kms-signer`: AWS KMS signer |
+| `infra/aws` | Terraform (ECS, ops box) |
+| `scripts/local-venue` | Local fork of the venue |
 
 ## Build
 
-pnpm workspace (`pnpm@8.7.3`), Foundry pinned to `1.7.1`. CI is path-filtered per subtree.
-
 ```bash
-pnpm install
-pnpm --filter @numo/abis build          # compile @numo/abis before the service
-pnpm --filter matching-executor build   # services/execution
+pnpm install && pnpm check
 forge test --root contracts/risk-core   # or contracts/execution
+./scripts/verify.sh                     # what CI runs (needs BASE_RPC_URL)
 ```
