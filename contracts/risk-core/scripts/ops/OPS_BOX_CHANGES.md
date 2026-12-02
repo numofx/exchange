@@ -5,6 +5,24 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-02 15:47 UTC: cNGN-31DEC26 keeper reads its carry from SSM, 11.8% -> 12.22% (box)
+
+- **Why:** the carry was a hand-set 11.8% (v1's figure from 2026-10-13). It now comes from published bills: the CBN
+  91-day NTB stop 16.00% (auction 2026-11-25) over FRED DTB3 4.21% (2026-11-30), 12.22% (`3869a677`, `pnpm carry-rate`).
+  Written from the laptop to `/numo/feeds/carry_cngn` = `122200000000000000` (version 1, 15:33 UTC); the box role reads it.
+- **Wrapper:** `exchange-future-v2/.../run-with-ssm-forward.sh` got only the three-line `CARRY_SSM_NAME` block from
+  `3869a677`, inserted after `ALERT_WEBHOOK_URL`. The checkout was NOT moved: its wrapper is an older revision (no v3
+  Data Streams block) and its dist is box-patched (2026-12-01 entry). `bash -n` passed.
+- **Env:** `/etc/numo/future-feeds-v2-cngn-31dec26.env` adds `CARRY_SSM_NAME=carry_cngn` under `CARRY=118…` (kept as the
+  value to fall back to).
+- **Restarted** `numo-future-feeds-v2@cngn-31dec26` 15:47:28 (SSM `ae50eec1-…`): active, process env `CARRY=122200000000000000`.
+  Last mark before: 14:58:38, 686223234778391 (carry) on index 692647782083484, `0x208475d6…`. The keeper's book read
+  returns 404 from markets-service, so it marks to carry.
+- **First mark at 12.22%:** 15:58:49, 685561176740838 (carry) diff -6637206063373 on index 692198382804211,
+  `0x9c94649a4eb2f4fbacef3eb0f64ff7c5af7da51d62fcf93333ae645b9be13cc7`: implied carry 12.22%, 3.3 bps under 11.8%'s.
+- **Undo:** copy `run-with-ssm-forward.sh.bak-20261202` and `future-feeds-v2-cngn-31dec26.env.bak-20261202` back, restart.
+- **Next update:** after each CBN 91-day auction, `pnpm --filter perp-feeds carry-rate --write`, then restart this unit.
+
 ## 2026-12-01 ~23:45 UTC: settlement canary watches the book makers #60 and #58 (box)
 
 - **Why:** red every run since 2026-11-30 11:37 UTC as MISCONFIGURED: #42 ($0.000019) and #43 ($0.000002), the
