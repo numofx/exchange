@@ -105,7 +105,7 @@ variable "image_markets" {
   # value back to https://mainnet.base.org, in one apply.
   # 2026-12-01: main 5026bac8 (stop losses as acts; migration 000028 run first). Rollback is b2438c1868f0, in one apply
   # (000028 only adds columns; act stops then stop being read as acts).
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:5026bac883ae"
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:3e8a9fe37bde"
 }
 
 variable "image_execution" {
