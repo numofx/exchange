@@ -64,6 +64,7 @@ func TestBookOrdersAndRestingDepth(t *testing.T) {
 		post(3, "3", "61", orderrepo.SideSell, "1.1003", "100000000000000000", "100", nil),
 		post(4, "4", "60", orderrepo.SideBuy, "1.0998", "500000000000000000", "500", nil),
 		post(5, "5", "61", orderrepo.SideBuy, "1.0999", "100000000000000000", "100", &past), // expired: not depth
+		post(11, "8", "60", orderrepo.SideBuy, "1.0991", "100000000000000000", "100", &past),
 		post(6, "6", "60", orderrepo.SideBuy, "1.0990", "100000000000000000", "100", nil),
 		post(9, "7", "61", orderrepo.SideBuy, "1.0995", "300000000000000000", "300", nil),
 	}
@@ -95,6 +96,9 @@ func TestBookOrdersAndRestingDepth(t *testing.T) {
 		if rec.Code != want {
 			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
 		}
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+			t.Fatalf("%s: Access-Control-Allow-Origin %q", path, got)
+		}
 		var out map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		return out
@@ -107,25 +111,32 @@ func TestBookOrdersAndRestingDepth(t *testing.T) {
 		return out
 	}
 
-	// Account 60's open orders in the series, newest first: 4, 2, 1 (6 cancelled)
+	// Account 60's orders on the book in the series, newest first: 8, 4, 2, 1 (6 cancelled); 8 is past its expiry
 	open := get("/book-orders?subaccount_id=60&symbol="+symbol, http.StatusOK)
-	if got := fmt.Sprint(ids(open)); got != "[4 2 1]" {
+	if got := fmt.Sprint(ids(open)); got != "[8 4 2 1]" {
 		t.Fatalf("open %s", got)
 	}
-	first := open["orders"].([]any)[2].(map[string]any)
+	if lapsed := open["orders"].([]any)[0].(map[string]any); lapsed["status"] != "expired" || lapsed["closed_at"] != nil ||
+		lapsed["expires_at"] != float64(past.Unix()) {
+		t.Fatalf("order 8 %v", lapsed)
+	}
+	if live := open["orders"].([]any)[2].(map[string]any); live["status"] != "open" || live["expires_at"] != float64(future.Unix()) {
+		t.Fatalf("order 2 %v", live)
+	}
+	first := open["orders"].([]any)[3].(map[string]any)
 	if first["remaining"] != "200" || first["remaining_contracts"] != "0.2" || first["size"] != "300" ||
 		first["market"] != symbol || first["side"] != "sell" || first["status"] != "open" || first["expires_at"] != nil {
 		t.Fatalf("order 1 %v", first)
 	}
 	// Without a series, every series: the other market's order 1 too (its series is not listed, so no symbol)
 	all := get("/book-orders?subaccount_id=60", http.StatusOK)["orders"].([]any)
-	if len(all) != 4 || all[0].(map[string]any)["market_id"] != "2" || all[0].(map[string]any)["market"] != "" {
+	if len(all) != 5 || all[1].(map[string]any)["market_id"] != "2" || all[1].(map[string]any)["market"] != "" {
 		t.Fatalf("every series %v", all)
 	}
 	if got := fmt.Sprint(ids(get("/book-orders?subaccount_id=60&status=closed&symbol="+symbol, http.StatusOK))); got != "[6]" {
 		t.Fatalf("closed %s", got)
 	}
-	if got := fmt.Sprint(ids(get("/book-orders?subaccount_id=60&status=all&limit=2&symbol="+symbol, http.StatusOK))); got != "[6 4]" {
+	if got := fmt.Sprint(ids(get("/book-orders?subaccount_id=60&status=all&limit=2&symbol="+symbol, http.StatusOK))); got != "[8 6]" {
 		t.Fatalf("all, 2 %s", got)
 	}
 	// An empty list is [], never null

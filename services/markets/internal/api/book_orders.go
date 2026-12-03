@@ -33,7 +33,8 @@ type bookOrderPresentation struct {
 	Remaining          string `json:"remaining"`
 	RemainingContracts string `json:"remaining_contracts"`
 	ReduceOnly         bool   `json:"reduce_only"`
-	// ExpiresAt is the order's own expiry, null if none. An open order past it stays listed until a take removes it.
+	// ExpiresAt is the order's own expiry, null if none. An order past it stays on the book until a take or a cancel
+	// removes it: listed as open, with status "expired" (no take fills it).
 	ExpiresAt *int64 `json:"expires_at"`
 	Status    string `json:"status"`
 	// ReplacedBy is the order a larger size or a new expiry moved this one to
@@ -90,14 +91,17 @@ func (s *Server) handleBookOrders(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load book orders"})
 		return
 	}
+	now := time.Now()
 	out := make([]bookOrderPresentation, 0, len(items))
 	for _, o := range items {
-		out = append(out, s.presentBookOrder(o))
+		out = append(out, s.presentBookOrder(o, now))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"subaccount_id": subaccount, "status": status, "orders": out})
 }
 
-func (s *Server) presentBookOrder(o orders.BookOrder) bookOrderPresentation {
+// presentBookOrder is `o` as of `now`: an open order past its own expiry is "expired", still on the book (and still
+// counted against the account's orders there) until a take or a cancel removes it.
+func (s *Server) presentBookOrder(o orders.BookOrder, now time.Time) bookOrderPresentation {
 	p := bookOrderPresentation{
 		Book: o.BookAddress, MarketID: o.MarketID, OrderID: o.OrderID, SubaccountID: o.SubaccountID, Side: string(o.Side),
 		Price: o.Price, Size: o.Size, Remaining: o.Remaining, RemainingContracts: weiToContracts(o.RemainingWei),
@@ -109,6 +113,9 @@ func (s *Server) presentBookOrder(o orders.BookOrder) bookOrderPresentation {
 	if o.ExpiresAt != nil {
 		t := o.ExpiresAt.Unix()
 		p.ExpiresAt = &t
+		if p.Status == "open" && now.After(*o.ExpiresAt) {
+			p.Status = "expired"
+		}
 	}
 	if o.ClosedAt != nil {
 		t := o.ClosedAt.Unix()
