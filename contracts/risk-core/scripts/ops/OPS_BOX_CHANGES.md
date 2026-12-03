@@ -5,7 +5,24 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
-## 2026-12-03 17:25 UTC: cNGN carry 12.22% -> 12.52% (box)
+## 2026-12-02 15:33 – 2026-12-03 ~22:26 UTC: EURC-31DEC26 relayer ran dry, index stale ~30 h 53 m; owner refunded 0.02 ETH
+
+- **What happened.** EURC-31DEC26's keeper relayer `0x35eeBd8E94F9c4a6b13EBa9fD676f7d0fDa8bDD5`, the only poster of
+  the shared StreamsIndexAdapter's reports since 30NOV26's keeper stopped (2026-12-01 12:36), emptied (0.0000026 ETH
+  at nonce 17485). The last stored report was observed 15:33:30 UTC on 2026-12-02; from then
+  `EurcIndexFeed.getSpot()` reverted `EIF_Stale(bytes32,uint64)` (`0xe84437ac`), so EURC-31DEC26 fills, marks and
+  book quoting stopped. Same failure as 2026-11-16, on the relayer that refund drew from.
+- **Seen as** swap.numofx.com's EUR tab reading "No open EUR futures right now": `/markets` showed EURC-31DEC26 with
+  `band_status: "unreadable"` and no `index_price` (markets only maps `BLF_DataTooOld` to `index_stale`, not
+  `EIF_Stale`, and still reported `trading_open: true`), and swap-app drops a series with no index. Not from an alert,
+  though the wallet is in `check_signer_balance.py`; why that did not reach anyone is not yet checked (AWS session
+  expired at the time).
+- **Refunded** by the owner: 0.02 ETH to the relayer on Base (~5.7 days at 0.0035/day). The keeper resumed by
+  itself: nonce 17492 by ~22:29 UTC, `getSpot()` 1.0815, `/markets` `band_status: "ok"`, `/book-depth?symbol=EURC-31DEC26`
+  quoting bids again.
+- **Also low:** feed signer `0xC9F1…0FDc` at 0.00075 ETH (~15 h at its 0.0012/day budget). Not refunded yet.
+- **Follow-up decided by the owner:** post reports only when something needs the index (before a mark, a fixing
+  sample or a relayed take) instead of every 30 s.
 
 - **Why:** the CBN's 2026-12-02 91-day NTB auction stopped at 16.29% (16.00% on 2026-11-25); FRED DTB3 4.22%
   (2026-12-01). `pnpm carry-rate --write` put `/numo/feeds/carry_cngn` = `125200000000000000` (version 2).
