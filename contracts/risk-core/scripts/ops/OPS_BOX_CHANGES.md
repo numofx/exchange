@@ -5,6 +5,16 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-03 17:25 UTC: cNGN carry 12.22% -> 12.52% (box)
+
+- **Why:** the CBN's 2026-12-02 91-day NTB auction stopped at 16.29% (16.00% on 2026-11-25); FRED DTB3 4.22%
+  (2026-12-01). `pnpm carry-rate --write` put `/numo/feeds/carry_cngn` = `125200000000000000` (version 2).
+- **Restarted** `numo-future-feeds-v2@cngn-31dec26` ~17:25 UTC (SSM `6c2d218a-…`): active, process env
+  `CARRY=125200000000000000`. Last mark at 12.22%: 17:14:16, `0xbc40c5d6…`.
+- **First mark at 12.52%:** 18:14:48, 684079096525751 (carry) diff -6528638280878 on index 690607734806629,
+  `0xb373c14125f2e1a3139da075f761166c12291e60e5c2ae044c56a0e6a1c76510`: implied carry 12.52%.
+- **Undo:** `aws ssm put-parameter --name /numo/feeds/carry_cngn --overwrite --value 122200000000000000`, restart.
+
 ## 2026-12-02 15:47 UTC: cNGN-31DEC26 keeper reads its carry from SSM, 11.8% -> 12.22% (box)
 
 - **Why:** the carry was a hand-set 11.8% (v1's figure from 2026-10-13). It now comes from published bills: the CBN
