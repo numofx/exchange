@@ -5,6 +5,30 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-11 00:48–01:16 UTC: BaiBai PropVault funded ~$5k 50/50, Spire's poster live, owner withdrawal proven (owner; MPCVault)
+
+- **Funded** from MPCVault "Market-Maker EURC-USDC" `0x8f4951f57Fcc4A7dcF99cF066FD35b1AB63D1B7a` by plain ERC-20
+  transfer (the vault prices and pays out of `balanceOf`, with no per-depositor ledger, so a Send is a deposit):
+  - 2,500 USDC at 00:48:52, block 68798785 (`0x1fbf2acfec4fa34541a682167294bb0d9b015903723a00b265e978989a88f116`).
+  - 3,742,275.41 cNGN at 00:56:25, block 68801051 (`0x9f23e807980e0382e6678d8d57504c5b573f70e053821c2b36a58f918174f5ca`).
+  - Sized at ~1,493 NGN/USD, the middle of `/markets`' cNGN-31DEC26 fill band. Spire advised a 50/50 split (its
+    poster targets a 50% base share) and $2k–5k to start.
+- **Poster live** (Spire's report): quote store `0x65ff6b4a202b777088af49639d7a316d98b42a17`, whose poster
+  `0x754ef5b76cebe7b6d942e0cfc5d5e28f7e8d3bc6` is fixed in its bytecode and is Spire's key; the pricer is the factory's
+  default `0x300e…20cb`. Read back on chain with `quote(cNGN, tokenIn, amount, 0xdEaD)` on the vault: 100 USDC ->
+  149,166 cNGN, 100,000 cNGN -> 66.92 USDC. That is mid ~1,493 NGN/USD with ~9 bp on each side, in line with our
+  index. Entrypoint `0x98c1D9E102Eb2806D902b13186BDc7892aC4fFBa` is the vault's `ROUTER()`.
+- **Owner withdrawal proven:** `withdraw(USDC, 10e6, 0xCC32…)` as an MPCVault Custom transaction from `0xCC32…`,
+  01:16:12, block 68806984 (`0x4abc03e14c15f88acb59f400da6782c2915b4d65430984e52246c069378d59d8`). Vault 2,500 ->
+  2,490 USDC; `0xCC32…` received 10 USDC. To pull everything: the same call with each token's full `balanceOf`.
+- **State after:** 2,490 USDC + 3,742,275.41 cNGN. No fills yet: flow comes from aggregators. Spire says 0x indexes
+  `PairListed` and was asked to confirm routing (~24 h); Kyber and Tycho finished v2.2 testing on Base.
+- **Tracking:** `Swap(address indexed base, address indexed taker, address indexed to, bool baseIn, uint256 amountIn,
+  uint256 amountOut, uint256 fee, uint256 protocolFee, int128 cumAtoms)` on the vault, topic `0xba411c59…`, checked
+  against the verified source.
+- **Open with Spire:** what the poster prices from, and what the 1 bp covers. A fill's `protocolFee` will show the
+  second.
+
 ## 2026-12-11 00:18–00:27 UTC: BaiBai PropVault owned by MPCVault wallet `0xCC32…3aa7` (owner; Rabby, MPCVault)
 
 - **What.** Spire (BaiBai) deployed a v2.2 `PropVault` for Numo's cNGN/USDC propAMM quoting:
@@ -25,7 +49,7 @@ the only place the box's real state is written down. Newest first.
   priority fees (fee admin), propose fees (owner must accept) and claim the accrued protocol-fee reserve. They cannot
   withdraw inventory. Only the owner can withdraw, set the pricer, oracle or roles, or approve rebalance routers.
   `rebalancer` unset.
-- **State:** vault holds 0 USDC and 0 cNGN; Spire's cNGN poster not yet started; pricer address not yet set by us.
+- **State at the time:** vault unfunded, poster not started (both done the same hour; see the entry above).
 
 ## 2026-12-02 15:33 – 2026-12-03 ~22:26 UTC: EURC-31DEC26 relayer ran dry, index stale ~30 h 53 m; owner refunded 0.02 ETH
 
