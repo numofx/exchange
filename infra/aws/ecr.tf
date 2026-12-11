@@ -3,7 +3,8 @@ locals {
   # build-and-push.sh in THIS repo cannot produce its image — but the repository
   # is created here so the registry is one object with one lifecycle policy.
   # cngn-rate (2026-11-18): the cNGN book maker's reference-price sidecar, built here (services/cngn-rate).
-  repos = ["markets", "execution", "market-maker", "cngn-rate"]
+  # viewer (2026-12-11): viewer.numofx.com, built from numofx/viewer (viewer/Dockerfile) like market-maker is elsewhere.
+  repos = ["markets", "execution", "market-maker", "cngn-rate", "viewer"]
 }
 
 resource "aws_ecr_repository" "app" {
