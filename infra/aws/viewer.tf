@@ -18,8 +18,8 @@
 variable "image_viewer" {
   description = "The viewer image (numofx/viewer viewer/Dockerfile, ARM64), by git SHA. Empty creates nothing here."
   type        = string
-  # numofx/viewer at ca362f95 (2026-12-11): /markouts; Base followed 150 blocks behind latest
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/viewer:ca362f95a9ca"
+  # numofx/viewer at f9e030fc (2026-12-11): /markouts with the vault P&L panel; Base 150 blocks behind latest
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/viewer:f9e030fc366e"
 }
 
 variable "viewer_domain" {
