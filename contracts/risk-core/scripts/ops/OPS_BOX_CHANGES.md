@@ -5,6 +5,23 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-11 ~19:13–19:20 UTC: stops on index/mark, standing stops, watcher health deployed (markets e6685d72, ECS)
+
+- **Image** `markets:e6685d724fe7` (build-and-push.sh at `e6685d72`): `trigger_source` (book, index, mark) and
+  `keep_armed` on `POST /custodian/stops`, `GET /custodian/stops/health`. For a market maker's backstop stop on its net
+  position (one sell, one buy, signed oversized; the chain cuts a reduce-only FillOrKill to the position).
+- **Migration first**: `terraform apply -target=aws_ecs_task_definition.migrate` (td :70), then run-task `9ffb2fdc…`
+  (markets subnets and SG, no public IP): exit 0, "applied migration file=000029_custodian_stop_triggers.up.sql".
+- **Then** markets and matcher through `with-matcher-mute.sh` (re-planned after the targeted apply: 2 task definitions,
+  2 services, image the only change). Old matcher `d98f0eb6…` and old markets `9a99ceb9…` STOPPED; markets td :84,
+  matcher td :81; matcher heartbeat fresh.
+- **Read back**: `/custodian/stops/health` 200 `ok`, last tick advancing every 5 s, 1 stop armed; an unknown
+  `trigger_source` refused 400; no `custodian_stop_*` warnings in the 5 min after (the armed stop's position reads).
+- **Also on the box** (owner, SSM, ~18:50 UTC): `/tmp/propose_deposit74.py` left in place, a one-off MPCVault proposer
+  for a 20 USDC deposit to account #74 from `0xd52B…FFC5`. Its requests were refused (wallet not in the stored vault)
+  and the deposit was made in the MPCVault app instead. No secrets in the file; safe to delete.
+- **Rollback**: image `3e8a9fe37bde`, one apply (000029 only adds columns with defaults).
+
 ## 2026-12-11 14:17 UTC: BaiBai PropVault topped up 3,730,001.5 cNGN after one-way flow drained it; Spire's skew fix live (owner; MPCVault)
 
 - **Why.** 29 fills from 01:16 to ~11:00 UTC ($2,494), every one a taker buying cNGN, took the vault from 3.74M to
