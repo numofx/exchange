@@ -5,6 +5,28 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-11 00:18–00:27 UTC: BaiBai PropVault owned by MPCVault wallet `0xCC32…3aa7` (owner; Rabby, MPCVault)
+
+- **What.** Spire (BaiBai) deployed a v2.2 `PropVault` for Numo's cNGN/USDC propAMM quoting:
+  `0x22a87930822ca6abF1Cae26b36b638Ef8345c47E` (Base, Sourcify `src/v2/PropVault.sol`, immutable; extension
+  `0x4d466E15aF7d29420c2f52F529b015B56bdf2CAc`, factory `0x2363121350056E9E278E457a543CA3BE65FfDa0C`). Quote USDC,
+  listed base cNGN `0x46C85152bFe9f96829aA94755D9f915F9B10EF5F`. Not audited by us.
+- **Ownership chain (OZ two-step):**
+  - Spire's Safe `0xB1F4…A907` `transferOwnership` to Rabby EOA `0xd52B…FFC5` on 2026-12-08 (`0x5c92fb43…`).
+  - The EOA accepted at block 68789621 (`0x770660aa334509ed3f774fb678a5eea325e47371c8ee43fc5f9ae404e4602628`).
+  - The EOA called `transferOwnership(0xCC32A15a694b451215165B540d442a2DB4243aa7)` at block 68791758
+    (`0x9bf52f13cd392e0159582a566b0f223f919b07aad0e1d38427e9add4971a1d95`).
+  - MPCVault wallet `0xCC32…` accepted at block 68792266
+    (`0xedf4952127fa021d024600352ce6e675dadded7ea57b3e5093d892546f00bd90`).
+- **Read back:** `owner()` = `0xCC32…3aa7`, `pendingOwner()` = 0. A `withdraw` from `0xd52B…` now reverts with
+  `OwnableUnauthorizedAccount`.
+- **Roles still Spire's:** guardian `0x2c85…Ef98`, pauser `0xe784…c17A`, fee admin `0x8034…Ad60`, factory. Per
+  source, they can pause, set a bounded reference price (guardian, only without an oracle), set surcharges or
+  priority fees (fee admin), propose fees (owner must accept) and claim the accrued protocol-fee reserve. They cannot
+  withdraw inventory. Only the owner can withdraw, set the pricer, oracle or roles, or approve rebalance routers.
+  `rebalancer` unset.
+- **State:** vault holds 0 USDC and 0 cNGN; Spire's cNGN poster not yet started; pricer address not yet set by us.
+
 ## 2026-12-02 15:33 – 2026-12-03 ~22:26 UTC: EURC-31DEC26 relayer ran dry, index stale ~30 h 53 m; owner refunded 0.02 ETH
 
 - **What happened.** EURC-31DEC26's keeper relayer `0x35eeBd8E94F9c4a6b13EBa9fD676f7d0fDa8bDD5`, the only poster of
