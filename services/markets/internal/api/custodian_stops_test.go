@@ -46,9 +46,13 @@ func (c ownerChain) ethCall(_ context.Context, _ string, data string) (string, e
 	return "0x" + strings.Repeat("0", 24) + strings.TrimPrefix(c.wallet, "0x"), nil
 }
 
-type fakeQuoter struct{ avg string }
+type fakeQuoter struct {
+	avg    string
+	amount *big.Int // the size last quoted
+}
 
-func (q *fakeQuoter) quote(_ context.Context, _ bookMarket, _ bool, _ *big.Int, _ int64) (bookDepthLevel, error) {
+func (q *fakeQuoter) quote(_ context.Context, _ bookMarket, _ bool, amount *big.Int, _ int64) (bookDepthLevel, error) {
+	q.amount = amount
 	if q.avg == "" {
 		return bookDepthLevel{Filled: "0"}, nil
 	}
@@ -102,6 +106,17 @@ func (m *memStopStore) Insert(_ context.Context, s custodianStop) (custodianStop
 	return s, nil
 }
 func (m *memStopStore) ArmedCount(context.Context, string) (int, error) { return 0, nil }
+func (m *memStopStore) ArmedTotal(context.Context) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, s := range m.stops {
+		if s.Status == stopArmed || s.Status == stopFiring {
+			n++
+		}
+	}
+	return n, nil
+}
 func (m *memStopStore) ListByWallet(context.Context, string, int) ([]custodianStop, error) {
 	return m.stops, nil
 }
@@ -270,7 +285,12 @@ func stopServer(store stopStore, now time.Time) *Server {
 
 func postStop(t *testing.T, server *Server, take custodianTake, trigger, sig string) *httptest.ResponseRecorder {
 	t.Helper()
-	body, _ := json.Marshal(custodianStopRequest{Take: &take, Signature: sig, TriggerPrice: trigger})
+	return postStopRequest(t, server, custodianStopRequest{Take: &take, Signature: sig, TriggerPrice: trigger})
+}
+
+func postStopRequest(t *testing.T, server *Server, req custodianStopRequest) *httptest.ResponseRecorder {
+	t.Helper()
+	body, _ := json.Marshal(req)
 	rec := httptest.NewRecorder()
 	server.handleCustodianStops(rec, httptest.NewRequest(http.MethodPost, "/custodian/stops", bytes.NewReader(body)))
 	return rec
@@ -348,6 +368,23 @@ func TestPgStopStoreTransitions(t *testing.T) {
 	}
 	if stop.Status != stopArmed || stop.TriggerPrice.Cmp(trigger) != 0 || !stop.Take.ReduceOnly || stop.Take.MaxLevels != 255 {
 		t.Fatalf("inserted %+v", stop)
+	}
+	if stop.triggerSource() != stopTriggerBook || stop.KeepArmed {
+		t.Fatalf("a stop armed without a source or keep_armed is a book stop that closes when flat: %+v", stop)
+	}
+	standing, err := store.Insert(ctx, custodianStop{Wallet: stopFixtureWallet, Take: func() custodianTake {
+		t := normalizedTake(stopFixtureTake())
+		t.Nonce = "7202612345679"
+		return t
+	}(), Signature: stopFixtureSig, TriggerPrice: trigger, TriggerSource: stopTriggerMark, KeepArmed: true})
+	if err != nil || standing.TriggerSource != stopTriggerMark || !standing.KeepArmed {
+		t.Fatalf("a mark-triggered standing stop: %+v %v", standing, err)
+	}
+	if total, err := store.ArmedTotal(ctx); err != nil || total != 2 {
+		t.Fatalf("armed total %d %v", total, err)
+	}
+	if _, err := pool.Exec(ctx, `delete from custodian_stops where id = $1`, standing.ID); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := store.Insert(ctx, custodianStop{Wallet: stopFixtureWallet, Take: normalizedTake(stopFixtureTake()), Signature: stopFixtureSig, TriggerPrice: trigger}); err != errStopExists {
 		t.Fatalf("a second stop on one nonce: %v", err)
@@ -568,4 +605,174 @@ func TestPgStopStoreKeepsAnActStopsAct(t *testing.T) {
 	if len(all) != 2 || all[1].Act != nil {
 		t.Fatalf("the take stop gained an act: %+v", all[1])
 	}
+}
+
+// fakeSeries is stopSeries with a scripted position and index and mark.
+type fakeSeries struct {
+	pos, index, mark *big.Int
+	err              error
+}
+
+func (f *fakeSeries) position(context.Context, bookMarket, *big.Int) (*big.Int, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return new(big.Int).Set(f.pos), nil
+}
+
+func (f *fakeSeries) reference(_ context.Context, _ bookMarket, source string) (*big.Int, error) {
+	if source == stopTriggerIndex {
+		return f.index, nil
+	}
+	return f.mark, nil
+}
+
+func wei(s string) *big.Int { n, _ := decimalToWei(s); return n }
+
+// seriesFixture is watchFixture with a series reader and the stop's trigger source and keep_armed set.
+func seriesFixture(t *testing.T, source string, keepArmed bool, series *fakeSeries, outcomes ...func() (json.RawMessage, error)) (*custodianStopService, *memStopStore, *fakeQuoter, *scriptedSubmitter) {
+	t.Helper()
+	svc, store, quoter, submitter := watchFixture(t, outcomes...)
+	svc.series = series
+	store.stops[0].TriggerSource, store.stops[0].KeepArmed = source, keepArmed
+	return svc, store, quoter, submitter
+}
+
+func TestAnIndexOrMarkStopFiresOnItsReferenceAndIgnoresTheBook(t *testing.T) {
+	for _, source := range []string{stopTriggerIndex, stopTriggerMark} {
+		series := &fakeSeries{pos: wei("1"), index: wei("0.0007"), mark: wei("0.0007")}
+		svc, store, quoter, submitter := seriesFixture(t, source, false, series, receipt("success"))
+		ctx := context.Background()
+
+		quoter.avg = "0.0005" // one print far through the trigger: a book stop would fire here
+		svc.tick(ctx)
+		if len(submitter.sent) != 0 {
+			t.Fatalf("%s: fired on the book", source)
+		}
+		other := map[string]**big.Int{stopTriggerIndex: &series.mark, stopTriggerMark: &series.index}[source]
+		*other = wei("0.0006") // the other reference crossing does not fire it
+		svc.tick(ctx)
+		if len(submitter.sent) != 0 {
+			t.Fatalf("%s: fired on the other reference", source)
+		}
+		own := map[string]**big.Int{stopTriggerIndex: &series.index, stopTriggerMark: &series.mark}[source]
+		*own = wei("0.00068") // at the trigger
+		svc.tick(ctx)
+		if len(submitter.sent) != 1 || store.stops[0].Status != stopFilled {
+			t.Fatalf("%s: sent %d, status %s", source, len(submitter.sent), store.stops[0].Status)
+		}
+	}
+}
+
+func TestABookStopIsQuotedOnWhatItWouldCloseNow(t *testing.T) {
+	// signed for 1 contract; the position is 0.25 long, so the book is read for 0.25
+	svc, _, quoter, _ := seriesFixture(t, stopTriggerBook, false, &fakeSeries{pos: wei("0.25")})
+	quoter.avg = "0.000681"
+	svc.tick(context.Background())
+	if quoter.amount == nil || quoter.amount.Cmp(wei("0.25")) != 0 {
+		t.Fatalf("quoted %v, want the position 0.25", quoter.amount)
+	}
+}
+
+func TestAStandingStopWaitsWhileFlatAndFiresOnceThereIsAPosition(t *testing.T) {
+	series := &fakeSeries{pos: new(big.Int), mark: wei("0.0006")}
+	svc, store, _, submitter := seriesFixture(t, stopTriggerMark, true, series,
+		revert("BC_NotReducing"), receipt("success"))
+	ctx := context.Background()
+
+	svc.tick(ctx) // flat, the trigger crossed: nothing to close, nothing sent, still armed
+	series.pos = new(big.Int).Neg(wei("2"))
+	svc.tick(ctx) // short: a sell stop has nothing to close either
+	if len(submitter.sent) != 0 || store.stops[0].Status != stopArmed {
+		t.Fatalf("a standing stop with nothing on its side: sent %d, status %s", len(submitter.sent), store.stops[0].Status)
+	}
+
+	series.pos = wei("3") // long, larger than the 1 signed: the chain cuts it, and the stop still fires
+	svc.tick(ctx)         // the position closed under the relay: BC_NotReducing keeps a standing stop armed
+	if s := store.stops[0]; s.Status != stopArmed || s.LastError != "BC_NotReducing" {
+		t.Fatalf("a standing stop that raced a close must stay armed: %s %q", s.Status, s.LastError)
+	}
+	svc.tick(ctx)
+	if len(submitter.sent) != 2 || store.stops[0].Status != stopFilled {
+		t.Fatalf("sent %d, status %s", len(submitter.sent), store.stops[0].Status)
+	}
+	if sent := submitter.sent[1]; sent.Signature != stopFixtureSig || sent.Take.Amount != "1000000000000000000" {
+		t.Fatalf("relayed %+v: the signed stop must go out unchanged", sent.Take)
+	}
+}
+
+func TestAStopThatIsNotStandingStillClosesOnlyOnTheChainsWord(t *testing.T) {
+	// a flat read is not trusted (a node behind the chain): the stop fires at its trigger and BC_NotReducing closes it
+	svc, store, quoter, submitter := seriesFixture(t, stopTriggerBook, false, &fakeSeries{pos: new(big.Int)}, revert("BC_NotReducing"))
+	quoter.avg = "0.0006"
+	svc.tick(context.Background())
+	if len(submitter.sent) != 1 || store.stops[0].Status != stopClosed {
+		t.Fatalf("sent %d, status %s", len(submitter.sent), store.stops[0].Status)
+	}
+	if quoter.amount.Cmp(wei("1")) != 0 {
+		t.Fatalf("quoted %v, want the signed 1 when flat", quoter.amount)
+	}
+}
+
+func TestAStopWhosePositionCannotBeReadIsLeftForTheNextTick(t *testing.T) {
+	svc, store, quoter, submitter := seriesFixture(t, stopTriggerBook, true, &fakeSeries{err: errIndexUnreadable})
+	quoter.avg = "0.0006"
+	svc.tick(context.Background())
+	if len(submitter.sent) != 0 || store.stops[0].Status != stopArmed {
+		t.Fatalf("sent %d, status %s", len(submitter.sent), store.stops[0].Status)
+	}
+}
+
+var errIndexUnreadable = &executorWithdrawError{Message: "rpc down"}
+
+func TestPostStopTakesATriggerSourceAndKeepArmed(t *testing.T) {
+	store := &memStopStore{}
+	server := stopServer(store, time.Unix(1796083200, 0))
+	take := stopFixtureTake()
+	if rec := postStopRequest(t, server, custodianStopRequest{Take: &take, Signature: stopFixtureSig, TriggerPrice: stopFixtureTrigger, TriggerSource: "last"}); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "trigger_source") {
+		t.Fatalf("an unknown source: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := postStopRequest(t, server, custodianStopRequest{Take: &take, Signature: stopFixtureSig, TriggerPrice: stopFixtureTrigger, TriggerSource: "index"}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("an index stop with no series reader must be refused: %d", rec.Code)
+	}
+	server.custodianStops.series = &fakeSeries{}
+	rec := postStopRequest(t, server, custodianStopRequest{Take: &take, Signature: stopFixtureSig, TriggerPrice: stopFixtureTrigger, TriggerSource: "Mark", KeepArmed: true})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	var view stopView
+	_ = json.Unmarshal(rec.Body.Bytes(), &view)
+	if view.TriggerSource != stopTriggerMark || !view.KeepArmed || store.stops[0].TriggerSource != stopTriggerMark || !store.stops[0].KeepArmed {
+		t.Fatalf("view %+v stored %+v", view, store.stops[0])
+	}
+}
+
+func TestStopsHealthIsOkOnlyWhileTheWatcherCompletesPasses(t *testing.T) {
+	now := time.Unix(1796083200, 0)
+	store := &memStopStore{}
+	server := stopServer(store, now)
+	read := func() (int, stopHealth) { return readStopsHealth(t, server) }
+	if code, h := read(); code != http.StatusServiceUnavailable || h.Status != "stale" {
+		t.Fatalf("before any pass: %d %+v", code, h)
+	}
+	server.custodianStops.tick(context.Background())
+	if code, h := read(); code != http.StatusOK || h.Status != "ok" || h.Armed == nil || *h.Armed != 0 || h.LastTickAt == nil {
+		t.Fatalf("after a pass: %d %+v", code, h)
+	}
+	server.custodianStops.now = func() time.Time { return now.Add(stopHealthStaleAfter + time.Second) }
+	if code, h := read(); code != http.StatusServiceUnavailable || h.Status != "stale" {
+		t.Fatalf("a pass older than %s: %d %+v", stopHealthStaleAfter, code, h)
+	}
+	if code, h := readStopsHealth(t, &Server{}); code != http.StatusServiceUnavailable || h.Status != "off" {
+		t.Fatalf("stops off: %d %+v", code, h)
+	}
+}
+
+func readStopsHealth(t *testing.T, server *Server) (int, stopHealth) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	server.handleCustodianStopsHealth(rec, httptest.NewRequest(http.MethodGet, "/custodian/stops/health", nil))
+	var h stopHealth
+	_ = json.Unmarshal(rec.Body.Bytes(), &h)
+	return rec.Code, h
 }

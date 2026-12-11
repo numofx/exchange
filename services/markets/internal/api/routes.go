@@ -36,6 +36,7 @@ func (s *Server) routes(integrations *integrationCache) chi.Router {
 	router.Get("/custodian/accounts", s.handleCustodianAccounts)
 	router.Post("/custodian/stops", s.handleCustodianStops)
 	router.Get("/custodian/stops", s.handleCustodianStopsList)
+	router.Get("/custodian/stops/health", s.handleCustodianStopsHealth)
 	router.Post("/custodian/stops/cancel", s.handleCustodianStopCancel)
 	router.Post("/deposits", s.handleCreateDeposit)
 	router.Get("/deposits/{action_hash}", s.handleGetDeposit)

@@ -262,6 +262,7 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, registry *instruments.Regi
 	signatures := newSignatureChecker(cfg)
 	custodian := newCustodianService(cfg)
 	bookDepth := newBookDepthService(bookDepthChain(cfg), cfg.BookTakeBooks)
+	futureSeries := newFutureSeriesReaders(cfg, registry)
 
 	return &Server{
 		cfg:         cfg,
@@ -275,10 +276,10 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, registry *instruments.Regi
 		custodian:   custodian,
 		bookDepth:   bookDepth,
 		custodianStops: newCustodianStopService(custodian, cfg.ChainID, cfg.ChainRPCURL, cfg.MatchingAddress, pool,
-			bookDepth),
+			bookDepth, newReaderStopSeries(bookDepth, futureSeries)),
 		deposits:     newDepositService(cfg, signatures, pool),
 		perp:         newPerpStateReader(cfg),
-		futureSeries: newFutureSeriesReaders(cfg, registry),
+		futureSeries: futureSeries,
 		optionSeries: newOptionSeriesReaders(cfg),
 		indexLag:     newIndexLagGate(cfg),
 		hub:          events.NewHub(pool, cfg, slog.Default()),

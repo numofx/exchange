@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -30,6 +31,11 @@ import (
 // Firing is all or nothing: min_fill is the signed amount, so a book too thin at the limit reverts in simulation,
 // nothing is sent, the nonce stays unspent, and the stop is tried again next tick. A gap through the limit leaves
 // the stop armed and unfilled; it never fills worse than the limit.
+//
+// The trigger is read against the stop's trigger_source (migration 000029): the book's average for the size the
+// stop would close now (its signed amount cut to the position on its side), the series' index, or its mark. A
+// keep_armed stop is a standing stop on a net position: signed oversized, it stays armed while there is nothing on
+// its side to reduce, and the chain cuts its fill to the position when it fires, so inventory can move under it.
 
 const (
 	stopArmed     = "armed"
@@ -39,6 +45,10 @@ const (
 	stopExpired   = "expired"
 	stopSpent     = "spent"
 	stopClosed    = "closed"
+
+	stopTriggerBook  = "book"
+	stopTriggerIndex = "index"
+	stopTriggerMark  = "mark"
 
 	stopWatchPeriod = 5 * time.Second
 	// A stop claimed longer ago than this by a watcher that never finished it (a restart mid-relay) is re-armed.
@@ -53,6 +63,8 @@ const (
 	stopsListedPerWallet   = 50
 	stopWatchBatch         = 200
 	stopQuoteDeadlineAhead = 60
+	// GET /custodian/stops/health reports the watcher stale once its last completed pass is this old.
+	stopHealthStaleAfter = 3 * stopWatchPeriod
 )
 
 type custodianStopRequest struct {
@@ -61,6 +73,10 @@ type custodianStopRequest struct {
 	Action       *custodianAct `json:"action"`
 	Signature    string        `json:"signature"`
 	TriggerPrice string        `json:"trigger_price"`
+	// TriggerSource is what trigger_price is compared with: "book" (the default), "index" or "mark".
+	TriggerSource string `json:"trigger_source"`
+	// KeepArmed keeps the stop armed while there is nothing on its side to reduce (a standing stop on a position).
+	KeepArmed bool `json:"keep_armed"`
 }
 
 type custodianStopCancelRequest struct {
@@ -75,37 +91,41 @@ type custodianStop struct {
 	Wallet string
 	Take   custodianTake
 	// Act is set for a stop held as an act: relayed as one, with Take its decoded order (for the quote and the row)
-	Act          *custodianAct
-	Signature    string
-	TriggerPrice *big.Int
-	Status       string
-	Attempts     int
-	LastError    string
-	TxHash       string
-	TriggeredAt  *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	Act           *custodianAct
+	Signature     string
+	TriggerPrice  *big.Int
+	TriggerSource string
+	KeepArmed     bool
+	Status        string
+	Attempts      int
+	LastError     string
+	TxHash        string
+	TriggeredAt   *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // stopView is a stop as GET /custodian/stops presents it: prices quote per base and amounts in contracts, as
 // /book-depth; the signature is not echoed.
 type stopView struct {
-	ID           int64      `json:"id"`
-	AccountID    string     `json:"account_id"`
-	Book         string     `json:"book"`
-	MarketID     string     `json:"market_id"`
-	Side         string     `json:"side"`
-	Amount       string     `json:"amount"`
-	TriggerPrice string     `json:"trigger_price"`
-	LimitPrice   string     `json:"limit_price"`
-	Deadline     string     `json:"deadline"`
-	Nonce        string     `json:"nonce"`
-	Status       string     `json:"status"`
-	Attempts     int        `json:"attempts"`
-	LastError    string     `json:"last_error,omitempty"`
-	TxHash       string     `json:"tx_hash,omitempty"`
-	TriggeredAt  *time.Time `json:"triggered_at,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
+	ID            int64      `json:"id"`
+	AccountID     string     `json:"account_id"`
+	Book          string     `json:"book"`
+	MarketID      string     `json:"market_id"`
+	Side          string     `json:"side"`
+	Amount        string     `json:"amount"`
+	TriggerPrice  string     `json:"trigger_price"`
+	TriggerSource string     `json:"trigger_source"`
+	KeepArmed     bool       `json:"keep_armed"`
+	LimitPrice    string     `json:"limit_price"`
+	Deadline      string     `json:"deadline"`
+	Nonce         string     `json:"nonce"`
+	Status        string     `json:"status"`
+	Attempts      int        `json:"attempts"`
+	LastError     string     `json:"last_error,omitempty"`
+	TxHash        string     `json:"tx_hash,omitempty"`
+	TriggeredAt   *time.Time `json:"triggered_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
 }
 
 func (s custodianStop) view() stopView {
@@ -122,10 +142,19 @@ func (s custodianStop) view() stopView {
 	}
 	return stopView{
 		ID: s.ID, AccountID: s.Take.AccountID, Book: s.Take.Book, MarketID: s.Take.MarketID, Side: side,
-		Amount: dec(s.Take.Amount), TriggerPrice: bookWeiToDecimal(s.TriggerPrice), LimitPrice: dec(s.Take.LimitPrice),
+		Amount: dec(s.Take.Amount), TriggerPrice: bookWeiToDecimal(s.TriggerPrice), TriggerSource: s.triggerSource(),
+		KeepArmed: s.KeepArmed, LimitPrice: dec(s.Take.LimitPrice),
 		Deadline: s.Take.Deadline, Nonce: s.Take.Nonce, Status: s.Status, Attempts: s.Attempts, LastError: s.LastError,
 		TxHash: s.TxHash, TriggeredAt: s.TriggeredAt, CreatedAt: s.CreatedAt,
 	}
+}
+
+// triggerSource is the stop's trigger source; a stop stored before migration 000029 is read against the book.
+func (s custodianStop) triggerSource() string {
+	if s.TriggerSource == "" {
+		return stopTriggerBook
+	}
+	return s.TriggerSource
 }
 
 // stopStore persists stops. Claim is the only way a stop leaves `armed` for a relay, and it is a conditional
@@ -133,6 +162,7 @@ func (s custodianStop) view() stopView {
 type stopStore interface {
 	Insert(ctx context.Context, stop custodianStop) (custodianStop, error)
 	ArmedCount(ctx context.Context, wallet string) (int, error)
+	ArmedTotal(ctx context.Context) (int, error)
 	ListByWallet(ctx context.Context, wallet string, limit int) ([]custodianStop, error)
 	Armed(ctx context.Context, limit int) ([]custodianStop, error)
 	Claim(ctx context.Context, id int64) (bool, error)
@@ -152,17 +182,29 @@ type stopQuoter interface {
 	quote(ctx context.Context, at bookMarket, isBuy bool, amount *big.Int, deadline int64) (bookDepthLevel, error)
 }
 
+// stopSeries reads the series a book market trades: an account's position in it (signed, the ledger's units, as a
+// take's amount) and its index or mark (quote per base, 1e18, as the book's prices).
+type stopSeries interface {
+	position(ctx context.Context, at bookMarket, account *big.Int) (*big.Int, error)
+	reference(ctx context.Context, at bookMarket, source string) (*big.Int, error)
+}
+
 type custodianStopService struct {
 	custodian *custodianService
 	chainID   string
 	store     stopStore
 	verifier  stopTradingChecker
 	quoter    stopQuoter
-	now       func() time.Time
+	// series reads positions, the index and the mark. Nil only in tests of the book trigger alone: then a stop is
+	// quoted at its signed amount and only book triggers are accepted.
+	series stopSeries
+	now    func() time.Time
+	// lastTick is when the watcher last completed a pass over the armed stops (unix nanoseconds), for /health
+	lastTick atomic.Int64
 }
 
-func newCustodianStopService(custodian *custodianService, chainID, rpcURL, matching string, pool *pgxpool.Pool, quoter *bookDepthService) *custodianStopService {
-	if custodian == nil || pool == nil || quoter == nil || strings.TrimSpace(chainID) == "" {
+func newCustodianStopService(custodian *custodianService, chainID, rpcURL, matching string, pool *pgxpool.Pool, quoter *bookDepthService, series stopSeries) *custodianStopService {
+	if custodian == nil || pool == nil || quoter == nil || series == nil || strings.TrimSpace(chainID) == "" {
 		return nil
 	}
 	verifier := ordersig.NewVerifier(chainID, matching, rpcURL)
@@ -171,7 +213,7 @@ func newCustodianStopService(custodian *custodianService, chainID, rpcURL, match
 	}
 	return &custodianStopService{
 		custodian: custodian, chainID: strings.TrimSpace(chainID), store: &pgStopStore{pool: pool},
-		verifier: verifier, quoter: quoter, now: time.Now,
+		verifier: verifier, quoter: quoter, series: series, now: time.Now,
 	}
 }
 
@@ -225,7 +267,8 @@ func (s *Server) handleCustodianStops(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("this wallet already has %d stops armed", armed)})
 		return
 	}
-	stop, err := svc.store.Insert(r.Context(), custodianStop{Wallet: wallet, Take: normalizedTake(*take), Act: req.Action, Signature: strings.TrimSpace(req.Signature), TriggerPrice: trigger})
+	stop, err := svc.store.Insert(r.Context(), custodianStop{Wallet: wallet, Take: normalizedTake(*take), Act: req.Action,
+		Signature: strings.TrimSpace(req.Signature), TriggerPrice: trigger, TriggerSource: triggerSourceOf(req), KeepArmed: req.KeepArmed})
 	if errors.Is(err, errStopExists) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
@@ -236,7 +279,8 @@ func (s *Server) handleCustodianStops(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("custodian_stop_armed", "id", stop.ID, "wallet", wallet, "account_id", stop.Take.AccountID,
-		"market_id", stop.Take.MarketID, "trigger_price", stop.TriggerPrice.String(), "limit_price", stop.Take.LimitPrice)
+		"market_id", stop.Take.MarketID, "trigger_price", stop.TriggerPrice.String(), "trigger_source", stop.triggerSource(),
+		"keep_armed", stop.KeepArmed, "limit_price", stop.Take.LimitPrice)
 	writeJSON(w, http.StatusOK, stop.view())
 }
 
@@ -367,6 +411,15 @@ func (svc *custodianStopService) validate(req custodianStopRequest) (*big.Int, e
 	if err != nil {
 		return nil, err
 	}
+	switch source := triggerSourceOf(req); source {
+	case stopTriggerBook:
+	case stopTriggerIndex, stopTriggerMark:
+		if svc.series == nil {
+			return nil, fmt.Errorf("trigger_source %s is not available", source)
+		}
+	default:
+		return nil, errors.New(`trigger_source must be "book", "index" or "mark"`)
+	}
 	// A sell stop fires as the price falls to the trigger and may fill down to its limit; a buy stop the reverse.
 	if (!t.IsBuy && limit.Cmp(trigger) > 0) || (t.IsBuy && limit.Cmp(trigger) < 0) {
 		return nil, errors.New("take.limit_price must be at or beyond trigger_price: it bounds the fill once the stop fires")
@@ -451,6 +504,7 @@ func (svc *custodianStopService) tick(ctx context.Context) {
 		}
 		svc.check(ctx, stop, now)
 	}
+	svc.lastTick.Store(svc.now().UnixNano())
 }
 
 // check fires one stop if its trigger is crossed: the book's average for the stop's size, the side that closes it.
@@ -460,20 +514,25 @@ func (svc *custodianStopService) check(ctx context.Context, stop custodianStop, 
 		return
 	}
 	market, _ := new(big.Int).SetString(stop.Take.MarketID, 10)
-	amount, _ := new(big.Int).SetString(stop.Take.Amount, 10)
-	level, err := svc.quoter.quote(ctx, bookMarket{book: strings.ToLower(stop.Take.Book), market: market.Uint64()}, stop.Take.IsBuy, amount, now+stopQuoteDeadlineAhead)
-	if err != nil {
-		slog.Warn("custodian_stop_quote_failed", "id", stop.ID, "error", err)
-		return
-	}
-	if level.AvgPrice == "" {
-		return // nothing on the closing side: nothing to fill, so nothing to fire
-	}
-	avg, ok := decimalToWei(level.AvgPrice)
+	at := bookMarket{book: strings.ToLower(stop.Take.Book), market: market.Uint64()}
+	size, ok := svc.closingSize(ctx, stop, at)
 	if !ok {
 		return
 	}
-	crossed := (!stop.Take.IsBuy && avg.Cmp(stop.TriggerPrice) <= 0) || (stop.Take.IsBuy && avg.Cmp(stop.TriggerPrice) >= 0)
+	if size.Sign() == 0 {
+		if stop.KeepArmed {
+			return // a standing stop waits for a position on its side
+		}
+		// Not closed on this read: a node behind the chain can show no position seconds after the one the stop was
+		// armed for opened. It is quoted at its signed amount, and only the chain's own BC_NotReducing at firing
+		// closes it, as before.
+		size, _ = new(big.Int).SetString(stop.Take.Amount, 10)
+	}
+	price, ok := svc.triggerReading(ctx, stop, at, size, now)
+	if !ok {
+		return
+	}
+	crossed := (!stop.Take.IsBuy && price.Cmp(stop.TriggerPrice) <= 0) || (stop.Take.IsBuy && price.Cmp(stop.TriggerPrice) >= 0)
 	if !crossed {
 		return
 	}
@@ -482,7 +541,8 @@ func (svc *custodianStopService) check(ctx context.Context, stop custodianStop, 
 		return
 	}
 	slog.Info("custodian_stop_triggered", "id", stop.ID, "wallet", stop.Wallet, "account_id", stop.Take.AccountID,
-		"book_price", avg.String(), "trigger_price", stop.TriggerPrice.String(), "attempt", stop.Attempts+1)
+		"trigger_source", stop.triggerSource(), "reading", price.String(), "trigger_price", stop.TriggerPrice.String(),
+		"size", size.String(), "attempt", stop.Attempts+1)
 	request := custodianRequest{Call: "take", Signature: stop.Signature}
 	if stop.Act != nil {
 		request.Call, request.Action = "act", stop.Act
@@ -499,7 +559,7 @@ func (svc *custodianStopService) check(ctx context.Context, stop custodianStop, 
 				svc.finish(ctx, stop, stopFilled, stop.TxHash, "filled by an earlier relay")
 				return
 			}
-			if status, terminal := stopTerminalRevert[rejected.Revert]; terminal {
+			if status, terminal := stopTerminalRevert[rejected.Revert]; terminal && !(stop.KeepArmed && status == stopClosed && rejected.Revert != "BC_NotHeld") {
 				svc.finish(ctx, stop, status, "", nonEmpty(rejected.Revert, rejected.Message))
 				return
 			}
@@ -527,6 +587,109 @@ func (svc *custodianStopService) check(ctx context.Context, stop custodianStop, 
 		return
 	}
 	svc.finish(ctx, stop, stopFilled, receipt.TxHash, "")
+}
+
+// closingSize is what the stop would close now: its signed amount, cut to the account's position on its side (a sell
+// stop closes a long, a buy stop a short), as the chain cuts a reduce-only fill. Without a series reader it is the
+// signed amount. ok is false when the position could not be read: the stop is left for the next tick.
+func (svc *custodianStopService) closingSize(ctx context.Context, stop custodianStop, at bookMarket) (*big.Int, bool) {
+	amount, _ := new(big.Int).SetString(stop.Take.Amount, 10)
+	if svc.series == nil {
+		return amount, true
+	}
+	account, _ := new(big.Int).SetString(stop.Take.AccountID, 10)
+	position, err := svc.series.position(ctx, at, account)
+	if err != nil {
+		slog.Warn("custodian_stop_position_failed", "id", stop.ID, "error", err)
+		return nil, false
+	}
+	room := new(big.Int).Set(position)
+	if stop.Take.IsBuy {
+		room.Neg(room)
+	}
+	if room.Sign() <= 0 {
+		return new(big.Int), true
+	}
+	if room.Cmp(amount) < 0 {
+		return room, true
+	}
+	return amount, true
+}
+
+// triggerReading is the price the trigger is compared with: the book's average for closing size, the index or the
+// mark. ok is false when there is nothing to read (an empty closing side, a stale index): nothing fires.
+func (svc *custodianStopService) triggerReading(ctx context.Context, stop custodianStop, at bookMarket, size *big.Int, now int64) (*big.Int, bool) {
+	source := stop.triggerSource()
+	if source != stopTriggerBook {
+		if svc.series == nil {
+			return nil, false
+		}
+		price, err := svc.series.reference(ctx, at, source)
+		if err != nil || price == nil || price.Sign() <= 0 {
+			slog.Warn("custodian_stop_reference_failed", "id", stop.ID, "source", source, "error", err)
+			return nil, false
+		}
+		return price, true
+	}
+	level, err := svc.quoter.quote(ctx, at, stop.Take.IsBuy, size, now+stopQuoteDeadlineAhead)
+	if err != nil {
+		slog.Warn("custodian_stop_quote_failed", "id", stop.ID, "error", err)
+		return nil, false
+	}
+	if level.AvgPrice == "" {
+		return nil, false // nothing on the closing side: nothing to fill, so nothing to fire
+	}
+	return decimalToWei(level.AvgPrice)
+}
+
+func triggerSourceOf(req custodianStopRequest) string {
+	source := strings.ToLower(strings.TrimSpace(req.TriggerSource))
+	if source == "" {
+		return stopTriggerBook
+	}
+	return source
+}
+
+// stopHealth is GET /custodian/stops/health.
+type stopHealth struct {
+	Status             string     `json:"status"`
+	LastTickAt         *time.Time `json:"last_tick_at"`
+	LastTickAgeSeconds *float64   `json:"last_tick_age_seconds"`
+	Armed              *int       `json:"armed"`
+	WatchPeriodSeconds float64    `json:"watch_period_seconds"`
+}
+
+// handleCustodianStopsHealth serves GET /custodian/stops/health: whether this task's watcher completed a pass over
+// the armed stops in the last three periods. 200 "ok", else 503 "stale" (or "off" when stop losses are not enabled),
+// so a health checker needs only the status code. Every API task runs a watcher; a load balancer answers from one.
+func (s *Server) handleCustodianStopsHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	svc := s.custodianStops
+	out := stopHealth{Status: "off", WatchPeriodSeconds: stopWatchPeriod.Seconds()}
+	if svc == nil {
+		writeJSON(w, http.StatusServiceUnavailable, out)
+		return
+	}
+	out.Status = "stale"
+	if last := svc.lastTick.Load(); last != 0 {
+		at := time.Unix(0, last).UTC()
+		age := svc.now().Sub(at)
+		ageSeconds := age.Seconds()
+		out.LastTickAt, out.LastTickAgeSeconds = &at, &ageSeconds
+		if age <= stopHealthStaleAfter {
+			out.Status = "ok"
+		}
+	}
+	if armed, err := svc.store.ArmedTotal(r.Context()); err == nil {
+		out.Armed = &armed
+	} else {
+		out.Status = "stale"
+	}
+	code := http.StatusOK
+	if out.Status != "ok" {
+		code = http.StatusServiceUnavailable
+	}
+	writeJSON(w, code, out)
 }
 
 // stopTerminalRevert maps the reverts after which the signature can never fill to the stop's final status. Every
@@ -603,7 +766,7 @@ type pgStopStore struct{ pool *pgxpool.Pool }
 const stopColumns = `id, wallet, account_id::text, book, market_id::text, is_buy, amount::text, limit_price::text,
 	min_fill::text, max_fee::text, deadline::text, max_levels, nonce::text, signature, trigger_price::text, status,
 	attempts, coalesce(last_error, ''), coalesce(tx_hash, ''), triggered_at, created_at, updated_at, act_data,
-	coalesce(act_grants, '[]'::jsonb)`
+	coalesce(act_grants, '[]'::jsonb), trigger_source, keep_armed`
 
 func scanStop(row pgx.Row) (custodianStop, error) {
 	var s custodianStop
@@ -613,7 +776,7 @@ func scanStop(row pgx.Row) (custodianStop, error) {
 	err := row.Scan(&s.ID, &s.Wallet, &s.Take.AccountID, &s.Take.Book, &s.Take.MarketID, &s.Take.IsBuy, &s.Take.Amount,
 		&s.Take.LimitPrice, &s.Take.MinFill, &s.Take.MaxFee, &s.Take.Deadline, &s.Take.MaxLevels, &s.Take.Nonce,
 		&s.Signature, &trigger, &s.Status, &s.Attempts, &s.LastError, &s.TxHash, &s.TriggeredAt, &s.CreatedAt, &s.UpdatedAt,
-		&actData, &actGrants)
+		&actData, &actGrants, &s.TriggerSource, &s.KeepArmed)
 	if err != nil {
 		return s, err
 	}
@@ -636,11 +799,12 @@ func (p *pgStopStore) Insert(ctx context.Context, s custodianStop) (custodianSto
 		actData, actGrants = &data, s.Act.Grants
 	}
 	row := p.pool.QueryRow(ctx, `insert into custodian_stops (wallet, account_id, book, market_id, is_buy, amount,
-		limit_price, min_fill, max_fee, deadline, max_levels, nonce, signature, trigger_price, act_data, act_grants)
+		limit_price, min_fill, max_fee, deadline, max_levels, nonce, signature, trigger_price, act_data, act_grants,
+		trigger_source, keep_armed)
 		values ($1, $2::numeric, $3, $4::numeric, $5, $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10::bigint,
-		$11, $12::numeric, $13, $14::numeric, $15, $16::jsonb) returning `+stopColumns,
+		$11, $12::numeric, $13, $14::numeric, $15, $16::jsonb, $17, $18) returning `+stopColumns,
 		s.Wallet, t.AccountID, t.Book, t.MarketID, t.IsBuy, t.Amount, t.LimitPrice, t.MinFill, t.MaxFee, t.Deadline,
-		t.MaxLevels, t.Nonce, s.Signature, s.TriggerPrice.String(), actData, actGrants)
+		t.MaxLevels, t.Nonce, s.Signature, s.TriggerPrice.String(), actData, actGrants, s.triggerSource(), s.KeepArmed)
 	stop, err := scanStop(row)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -652,6 +816,12 @@ func (p *pgStopStore) Insert(ctx context.Context, s custodianStop) (custodianSto
 func (p *pgStopStore) ArmedCount(ctx context.Context, wallet string) (int, error) {
 	var n int
 	err := p.pool.QueryRow(ctx, `select count(*) from custodian_stops where wallet = $1 and status in ('armed', 'firing')`, wallet).Scan(&n)
+	return n, err
+}
+
+func (p *pgStopStore) ArmedTotal(ctx context.Context) (int, error) {
+	var n int
+	err := p.pool.QueryRow(ctx, `select count(*) from custodian_stops where status in ('armed', 'firing')`).Scan(&n)
 	return n, err
 }
 

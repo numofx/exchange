@@ -256,6 +256,24 @@ func (svc *bookDepthService) scan(ctx context.Context) error {
 	return nil
 }
 
+// seriesOf is the series ("future:subId") a book market trades, read once: a market never changes series.
+func (svc *bookDepthService) seriesOf(ctx context.Context, at bookMarket) (string, error) {
+	svc.mu.Lock()
+	series, known := svc.series[at]
+	svc.mu.Unlock()
+	if known {
+		return series, nil
+	}
+	series, err := svc.readSeries(ctx, at)
+	if err != nil {
+		return "", err
+	}
+	svc.mu.Lock()
+	svc.series[at] = series
+	svc.mu.Unlock()
+	return series, nil
+}
+
 // readEnabled reads markets(id).enabled, the struct's last word (OnchainBook.Market, word 12).
 func (svc *bookDepthService) readEnabled(ctx context.Context, at bookMarket) (bool, error) {
 	result, err := svc.chain.ethCall(ctx, at.book, "0x"+selectorBookMarkets+fmt.Sprintf("%064x", at.market))
