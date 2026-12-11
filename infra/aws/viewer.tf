@@ -18,8 +18,8 @@
 variable "image_viewer" {
   description = "The viewer image (numofx/viewer viewer/Dockerfile, ARM64), by git SHA. Empty creates nothing here."
   type        = string
-  # numofx/viewer at dc2d9482 (2026-12-11), live on viewer.numofx.com
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/viewer:dc2d9482992c"
+  # numofx/viewer at ca362f95 (2026-12-11): /markouts; Base followed 150 blocks behind latest
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/viewer:ca362f95a9ca"
 }
 
 variable "viewer_domain" {
@@ -40,7 +40,7 @@ variable "desired_count_viewer" {
 locals {
   viewer_enabled = var.image_viewer != ""
   viewer_rpc_url = "https://base-rpc.publicnode.com"
-  viewer_logs    = ["viewer-nats", "viewer-aerocl", "viewer-baibai", "viewer-luno", "viewer"]
+  viewer_logs    = ["viewer-nats", "viewer-aerocl", "viewer-baibai", "viewer-luno", "viewer", "viewer-markouts"]
 }
 
 resource "aws_acm_certificate" "viewer" {
@@ -99,6 +99,62 @@ resource "aws_lb_listener_rule" "viewer" {
       values = [var.viewer_domain]
     }
   }
+}
+
+# /markouts: the vault's fills marked against Luno (baibai_markouts, 2026-12-11), its own port and target group on
+# the same host. Priority 9 so the path rule is read before the host-wide one.
+resource "aws_lb_target_group" "viewer_markouts" {
+  count       = local.viewer_enabled ? 1 : 0
+  name        = "${var.name}-viewer-mk"
+  port        = 8788
+  protocol    = "HTTP"
+  target_type = "ip"
+  vpc_id      = aws_vpc.main.id
+
+  health_check {
+    path                = "/healthz"
+    interval            = 15
+    timeout             = 5
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+    matcher             = "200"
+  }
+
+  deregistration_delay = 10
+}
+
+resource "aws_lb_listener_rule" "viewer_markouts" {
+  count        = local.viewer_enabled ? 1 : 0
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 9
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.viewer_markouts[0].arn
+  }
+
+  condition {
+    host_header {
+      values = [var.viewer_domain]
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = ["/markouts", "/markouts/*", "/markouts.json"]
+    }
+  }
+}
+
+resource "aws_security_group_rule" "app_from_alb_viewer_markouts" {
+  count                    = local.viewer_enabled ? 1 : 0
+  type                     = "ingress"
+  from_port                = 8788
+  to_port                  = 8788
+  protocol                 = "tcp"
+  security_group_id        = aws_security_group.app.id
+  source_security_group_id = aws_security_group.alb.id
+  description              = "viewer.numofx.com/markouts from the ALB"
 }
 
 resource "aws_security_group_rule" "app_from_alb_viewer" {
@@ -188,6 +244,15 @@ resource "aws_ecs_task_definition" "viewer" {
       logConfiguration = local.viewer_log["viewer-luno"]
     },
     {
+      name             = "markouts"
+      image            = var.image_viewer
+      essential        = true
+      entryPoint       = ["/usr/local/bin/baibai_markouts"]
+      environment      = [{ name = "BASE_RPC_URL", value = local.viewer_rpc_url }, { name = "MARKOUTS_BIND", value = "0.0.0.0:8788" }]
+      portMappings     = [{ containerPort = 8788, protocol = "tcp" }]
+      logConfiguration = local.viewer_log["viewer-markouts"]
+    },
+    {
       name       = "viewer"
       image      = var.image_viewer
       essential  = true
@@ -231,7 +296,13 @@ resource "aws_ecs_service" "viewer" {
     container_port   = 8787
   }
 
-  depends_on = [aws_lb_listener_rule.viewer]
+  load_balancer {
+    target_group_arn = aws_lb_target_group.viewer_markouts[0].arn
+    container_name   = "markouts"
+    container_port   = 8788
+  }
+
+  depends_on = [aws_lb_listener_rule.viewer, aws_lb_listener_rule.viewer_markouts]
 }
 
 output "viewer_certificate_validation" {
