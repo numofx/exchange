@@ -2,9 +2,10 @@
 # vault's quotes, Luno USDT/NGN and the Aerodrome cNGN pools on Base. Owner's decision 2026-12-11: public, read-only,
 # on this stack's ALB.
 #
-# One task, five containers on localhost: NATS, three sources and LiveViewer. Every container is essential, so a
-# source that exits (Monte's recorders exit when a connection ends) restarts the task. Nothing in it holds a key or
-# writes to the exchange: the sources read public APIs and Base, and the viewer runs --read-only.
+# One task, seven containers on localhost: NATS, four sources (AEROCL, BAIBAI, LUNO, DAYA), the markouts service and
+# LiveViewer. Every container is essential, so a source that exits (Monte's recorders exit when a connection ends)
+# restarts the task. Nothing in it holds a key or writes to the exchange: the sources read public APIs and Base, and the
+# viewer runs --read-only. Daya is polled by two containers from one address, at 3 s each: 40 of its 100 a minute.
 #
 # RPC: publicnode, not the SolidRPC secret. The vault poller alone is ~86k calls a day, past SolidRPC's 10k/day free
 # quota that took the app down on 2026-12-08. publicnode rate-limits AEROCL's startup read (~3 min) and nothing else.
@@ -18,8 +19,8 @@
 variable "image_viewer" {
   description = "The viewer image (numofx/viewer viewer/Dockerfile, ARM64), by git SHA. Empty creates nothing here."
   type        = string
-  # numofx/viewer at f9e030fc (2026-12-11): /markouts with the vault P&L panel; Base 150 blocks behind latest
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/viewer:f9e030fc366e"
+  # numofx/viewer at 6bdbdf2d (2026-12-11): DAYA.USDNGN ladder; /markouts with P&L and Daya marks
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/viewer:6bdbdf2d3cc6"
 }
 
 variable "viewer_domain" {
@@ -40,7 +41,7 @@ variable "desired_count_viewer" {
 locals {
   viewer_enabled = var.image_viewer != ""
   viewer_rpc_url = "https://base-rpc.publicnode.com"
-  viewer_logs    = ["viewer-nats", "viewer-aerocl", "viewer-baibai", "viewer-luno", "viewer", "viewer-markouts"]
+  viewer_logs    = ["viewer-nats", "viewer-aerocl", "viewer-baibai", "viewer-luno", "viewer-daya", "viewer", "viewer-markouts"]
 }
 
 resource "aws_acm_certificate" "viewer" {
@@ -244,6 +245,15 @@ resource "aws_ecs_task_definition" "viewer" {
       logConfiguration = local.viewer_log["viewer-luno"]
     },
     {
+      name             = "daya"
+      image            = var.image_viewer
+      essential        = true
+      entryPoint       = ["/usr/local/bin/daya_poller"]
+      dependsOn        = local.viewer_after_nats
+      environment      = local.viewer_nats_env
+      logConfiguration = local.viewer_log["viewer-daya"]
+    },
+    {
       name             = "markouts"
       image            = var.image_viewer
       essential        = true
@@ -263,7 +273,7 @@ resource "aws_ecs_task_definition" "viewer" {
         "--bind", "0.0.0.0:8787",
         "--read-only",
         "--allowed-origin", "https://${var.viewer_domain}",
-        "--default-query", "markets=BAIBAI.8453.USDCCNGN,LUNO.USDTNGN,AEROCL.8453.CNGNZARP_500,AEROCL.8453.CNGNUSDC_500&chart=1&strategies=collapsed",
+        "--default-query", "markets=BAIBAI.8453.USDCCNGN,LUNO.USDTNGN,DAYA.USDNGN,AEROCL.8453.CNGNZARP_500,AEROCL.8453.CNGNUSDC_500&chart=1&strategies=collapsed",
       ]
       dependsOn        = local.viewer_after_nats
       portMappings     = [{ containerPort = 8787, protocol = "tcp" }]
