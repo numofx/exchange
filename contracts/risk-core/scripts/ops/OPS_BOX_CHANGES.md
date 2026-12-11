@@ -5,6 +5,32 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-11 14:17 UTC: BaiBai PropVault topped up 3,730,001.5 cNGN after one-way flow drained it; Spire's skew fix live (owner; MPCVault)
+
+- **Why.** 29 fills from 01:16 to ~11:00 UTC ($2,494), every one a taker buying cNGN, took the vault from 3.74M to
+  15,668 cNGN (~0% cNGN). About 85% of the volume came from three arb senders (a vanity `0x0000000005f1…` via
+  `0xd6Ec…`/taker `0x8f10…`, `0x256E…` via `0x5093…`, and a flash-loan contract `0x624d…` via 1inch). The rest was 14
+  small ($5–$85) swaps from 11 wallets. Spire's diagnosis: the poster prices off Luno USDT/NGN (Bybit P2P as backup),
+  polls every 10 s and reposts on 5 bp moves, and on-chain cNGN trades ~20 bp rich to Luno. The arb loops bought from
+  the vault and sold into the cNGN/ZARP pool. Its inventory skew was sized for a $25k imbalance band, so it stayed at
+  0 bp on a $5k vault.
+- **Spire's fix (off-chain config; on-chain pair params left alone at Spire's request):** the skew ramps to +40 bp on
+  the depleting side once inventory is 20%+ off target. Read back at block ~69031122 with Luno mid 1,502.0: 10 USDC ->
+  1,494.68 cNGN/USD (~49 bp off mid), 10k cNGN -> 1,503.37 (~9 bp). Luno moving from 1,494.7 to 1,502 made both
+  sides shift, which at first looked like a flipped skew; checked against Luno's ticker, it is not.
+- **First cNGN seller,** before the top-up: 601,984 cNGN -> 400.42 USDC at 1,503.38, 14:02:34, block 69036895
+  (`0xf313d803341570eae7c16f79b0e25106f3630b078b308cf68753a31627a58056`), taker `0x8f10…`, the arb that bought ~$1,091
+  at ~1,494.6 earlier.
+- **Top-up:** 3,730,001.5 cNGN by plain transfer from MPCVault `0xCC32…3aa7`, 14:17:06, block 69041256
+  (`0xedf8954207c58389c3668772341860ab90f9e99ce9506c3a6a5783db9f71c36b`). Sized to restore the original cNGN without
+  adding USDC or withdrawing it.
+- **State after** (block ~69041600, one more buy of 144,257 cNGN for 96.15 USDC at 14:18): 4,679.46 USDC + 4,203,397
+  cNGN, ~$7,478 at Luno 1,502.09, cNGN share 37%, skew off. Quotes: 10 USDC -> 1,500.35, 10k cNGN -> 1,503.44. Totals:
+  31 fills, $2,990, fees $3.13 (protocol $0.30, exactly 1 bp).
+- **Still open:** the poster ignores the on-chain cNGN premium, so expect arbs to buy cNGN down to ~30% share (~$500)
+  before the skew returns. To ask Spire: blend on-chain cNGN prices into the poster. 0x routing still unconfirmed; no fill so far
+  came through 0x AllowanceHolder.
+
 ## 2026-12-11 00:48–01:16 UTC: BaiBai PropVault funded ~$5k 50/50, Spire's poster live, owner withdrawal proven (owner; MPCVault)
 
 - **Funded** from MPCVault "Market-Maker EURC-USDC" `0x8f4951f57Fcc4A7dcF99cF066FD35b1AB63D1B7a` by plain ERC-20
