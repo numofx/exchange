@@ -33,7 +33,9 @@ the only place the box's real state is written down. Newest first.
   `trigger_source` refused 400; no `custodian_stop_*` warnings in the 5 min after (the armed stop's position reads).
 - **Also on the box** (owner, SSM, ~18:50 UTC): `/tmp/propose_deposit74.py` left in place, a one-off MPCVault proposer
   for a 20 USDC deposit to account #74 from `0xd52B…FFC5`. Its requests were refused (wallet not in the stored vault)
-  and the deposit was made in the MPCVault app instead. No secrets in the file; safe to delete.
+  and the deposit was made in the MPCVault app instead. No secrets in the file; safe to delete. Source of the
+  deposit (noted 2026-12-13): the MPCVault "Market-Maker EURC-USDC" wallet. **Deleted** 2026-12-13 (owner, SSM
+  `0244c126…`): `rm` reported it removed, and an `ls` afterwards found no such file.
 - **Rollback**: image `3e8a9fe37bde`, one apply (000029 only adds columns with defaults).
 
 ## 2026-12-11 14:17 UTC: BaiBai PropVault topped up 3,730,001.5 cNGN after one-way flow drained it; Spire's skew fix live (owner; MPCVault)
