@@ -5,6 +5,20 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-13 ~11:53–11:57 UTC: off-chain order entry closed, POST /orders answers 410 (markets ecf3daf7, ECS)
+
+- **Why:** the makers quote the OnchainBooks and every off-chain maker is at 0 replicas, so an order posted to the
+  off-chain matcher rested unfilled. Its last app client, rfq-app (command.numofx.com) Lock and Close, moved to
+  `POST /book-takes` on cNGN-31DEC26 the same day (rfq-app `9a71d2a`); it had been pinned to the settled cNGN-30NOV26.
+- **Image** `markets:ecf3daf72147` (build-and-push.sh at `ecf3daf7`); `variables.tf` default edited. ecs.tf sets
+  `OFFCHAIN_ORDERS_CLOSED=true` on the markets task only. No migration (migrate td re-imaged, not run).
+- **Applied** through `./with-matcher-mute.sh` (plan: 3 task definitions, 2 services; image and the one env line the
+  only changes). Old markets `6219b642…` and matcher `098a87be…` STOPPED; markets td :85, matcher td :82.
+- **Read back:** `POST /orders` 410 `offchain_orders_closed` with a docs link; `POST /orders/cancel`, `/book-takes`
+  answer their own validation (400); `/book-depth` 200; stops health ok; matcher heartbeat fresh, book indexers
+  applying; no ERROR lines in either log group after the cutover.
+- **Rollback:** image `e6685d724fe7` and drop the env line (or set it false).
+
 ## 2026-12-11 ~19:13–19:20 UTC: stops on index/mark, standing stops, watcher health deployed (markets e6685d72, ECS)
 
 - **Image** `markets:e6685d724fe7` (build-and-push.sh at `e6685d72`): `trigger_source` (book, index, mark) and

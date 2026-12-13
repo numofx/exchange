@@ -108,7 +108,9 @@ variable "image_markets" {
   # 2026-12-11: main e6685d72 (stops: trigger_source book/index/mark, keep_armed standing stops on a net position,
   # GET /custodian/stops/health; migration 000029 run first). Rollback is 3e8a9fe37bde, in one apply (000029 only
   # adds columns with defaults; index/mark and keep_armed stops are then read as book stops that close when flat).
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:e6685d724fe7"
+  # 2026-12-13: main ecf3daf7 (OFFCHAIN_ORDERS_CLOSED: POST /orders answers 410; set true on the markets task in
+  # ecs.tf). Rollback is e6685d724fe7 with the env line removed; no migration.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:ecf3daf72147"
 }
 
 variable "image_execution" {
