@@ -5,6 +5,36 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-13 ~19:48–19:52 UTC: RPC use cut and counted: matcher indexes only v3; both book makers log rpc_calls (ECS)
+
+- **Why:** after the quota incident below, about 80% of the shared plan's use came from processes that did not count
+  their calls. The matcher also polled three retired books.
+- **Matcher, markets:** `onchain_book_address`, `onchain_book_v2_address` and `onchain_book_cngn_address` were set to
+  `""` (v1 `0x8Fc6…d456`, v2 `0x83C5…89d5`, cNGN `0x5a35…8Bd4`). Before the change, `eth_getLogs` over all three
+  through publicnode found no event after block 64,741,310 (v2 and cNGN; v1 had none at all since v3's start). Head was
+  70,003,367. Only the env changed (the six ONCHAIN_BOOK_* lines); the image is the same.
+- **Book makers:** both now run `market-maker:dd474374e892` (book-maker counts RPC calls; it also carries 0f8c5b26,
+  whose MM_BOOK_REFERENCE_URL is unset on v2, so v2's behaviour is unchanged).
+- **Applied** through `with-matcher-mute.sh` (plan: 4 task definitions, 4 services, only those deltas). Task
+  definitions: matcher :83, markets :86, book-v2 :9, book-cngn :8. Only new tasks were running when read back.
+- **Read back, calls per minute** (SolidRPC):
+
+  | Service | Before | After |
+  | --- | --- | --- |
+  | Matcher | 116 | 44 (one `book_indexer_started`, for v3) |
+  | Markets | ~100–180 | ~100–180 |
+  | Book-v2 | not counted | 84–90 (eth_call 72) |
+  | Book-cngn | not counted | 66 (eth_call 60) |
+
+  The total is ~300/min, about 13M/month. The plan's 10M ran out between about 01:00 on 2026-12-08 and 15:08 on
+  2026-12-13, which suggests other users of the same account: the feed publisher on this box, execution, or a web app
+  key. That is not checked yet.
+- **Also:** `/book-depth` 200, `/book-orders` 200, stops health ok, both book makers cycling.
+- **Rollback:**
+  - Restore the three addresses (each variable's comment has its own address).
+  - Images: `67de39e99225` (v2) and `0f8c5b262781` (cNGN).
+  - One apply through the mute.
+
 ## 2026-12-13 15:07:58 – ~19:35 UTC: shared RPC hit its monthly quota (402); owner upgraded the plan to Solid
 
 - **What happened.** The provider behind the `rpc_url` secret answered every call `402 Payment Required`,

@@ -13,8 +13,9 @@
 variable "image_market_maker_book_v2" {
   description = "The market-maker image carrying /app/book-maker with self-priced support (0d687040+), by git SHA. Empty creates nothing."
   type        = string
-  # book-maker 67de39e9: self-priced, v1/v2 detection, 30 s / 22 s, the inventory cap (MM_BOOK_MAX_POSITION_LOTS).
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/market-maker:67de39e99225"
+  # book-maker dd474374 (2026-12-13): rpc_calls counted each minute; also carries 0f8c5b26 (MM_BOOK_REFERENCE_URL, unset
+  # here, so no change). Rollback: 67de39e99225 (self-priced, v1/v2 detection, 30 s / 22 s, the inventory cap).
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/market-maker:dd474374e892"
 }
 
 variable "onchain_book_v2_maker_book" {

@@ -26,7 +26,8 @@ variable "image_cngn_rate" {
 variable "image_market_maker_book_cngn" {
   description = "The market-maker image carrying /app/book-maker with MM_BOOK_REFERENCE_URL (0f8c5b26+), by git SHA."
   type        = string
-  default     = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/market-maker:0f8c5b262781"
+  # dd474374 (2026-12-13): 0f8c5b26 plus rpc_calls counted each minute. Rollback: 0f8c5b262781.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/market-maker:dd474374e892"
 }
 
 variable "onchain_book_cngn_maker_book" {

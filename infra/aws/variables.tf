@@ -725,7 +725,9 @@ variable "ops_box_mm_key_grant" {
 variable "onchain_book_address" {
   type = string
   # Deployed 2026-11-16 (risk-core deployments/8453/ONCHAIN_BOOK.json), enabled 22:27 UTC.
-  default = "0x8Fc63DcB3a173aAF5d2de0F42648D908A519d456"
+  # Retired from indexing 2026-12-13 (RPC use): no events since block 64,741,310, just after the v3 cutover; its
+  # fills are already on the tape. Rollback: set this back to 0x8Fc63DcB3a173aAF5d2de0F42648D908A519d456.
+  default = ""
   validation {
     condition     = var.onchain_book_address == "" || can(regex("^0x[0-9a-fA-F]{40}$", var.onchain_book_address))
     error_message = "onchain_book_address must be an address or empty."
@@ -745,7 +747,9 @@ variable "onchain_book_start_block" {
 variable "onchain_book_v2_address" {
   type = string
   # Deployed 2026-11-17 closed on EURC-30NOV26 (risk-core deployments/8453/ONCHAIN_BOOK_V2.json); setup batch landed 13:44 UTC.
-  default = "0x83C5741a24d57189379E1215F7A22d9f048E89d5"
+  # Retired from indexing 2026-12-13 (RPC use): no events since block 64,741,310, just after the v3 cutover; its
+  # fills are already on the tape. Rollback: set this back to 0x83C5741a24d57189379E1215F7A22d9f048E89d5.
+  default = ""
   validation {
     condition     = var.onchain_book_v2_address == "" || can(regex("^0x[0-9a-fA-F]{40}$", var.onchain_book_v2_address))
     error_message = "onchain_book_v2_address must be an address or empty."
@@ -763,7 +767,9 @@ variable "onchain_book_cngn_address" {
   type = string
   # The adapter-less cNGN book, deployed 2026-11-18 22:48 UTC on cNGN-30NOV26 (risk-core ONCHAIN_BOOK_CNGN.json); setup
   # landed 22:53, market disabled until the enable batch. Needs markets with ONCHAIN_BOOK_CNGN (2026-11-18).
-  default = "0x5a35f149005Ce74b874F7Cf07CC2618BFA4F8Bd4"
+  # Retired from indexing 2026-12-13 (RPC use): no events since block 64,741,310, just after the v3 cutover; its
+  # fills are already on the tape. Rollback: set this back to 0x5a35f149005Ce74b874F7Cf07CC2618BFA4F8Bd4.
+  default = ""
   validation {
     condition     = var.onchain_book_cngn_address == "" || can(regex("^0x[0-9a-fA-F]{40}$", var.onchain_book_cngn_address))
     error_message = "onchain_book_cngn_address must be an address or empty."
