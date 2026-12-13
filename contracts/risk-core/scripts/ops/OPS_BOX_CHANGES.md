@@ -5,6 +5,29 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-13 15:07:58 – ~19:35 UTC: shared RPC hit its monthly quota (402); owner upgraded the plan to Solid
+
+- **What happened.** The provider behind the `rpc_url` secret answered every call `402 Payment Required`,
+  `monthly_quota_exceeded` (10,000,000 of 10,000,000 responses on the Builder plan). The first 402 was at 15:07:58 in the matcher
+  and 15:08:03 in markets. Readers of `rpc_url`: markets, matcher, market-maker-book-v2. The v2 futures makers use
+  `mm_rpc_url` and were unaffected.
+- **Effect, ~4 h 27 m:**
+  - `/book-depth` 503 for cNGN and EURC, and every band `unreadable`, so command.numofx.com Lock and Close showed
+    "market unavailable".
+  - The stop watcher could not read positions (`custodian_stop_position_failed id=3`).
+  - Every market-maker-book-v2 cycle failed, so its onchain quotes were not refreshed.
+  - The matcher logged ~123k failed reads.
+- **Seen by chance**, while verifying an rfq-app CI fix, not from an alert. Nothing pages on RPC 402/429; that is
+  the follow-up.
+- **Fixed by the owner:** the plan upgraded to Solid (120M responses/month). Use was ~0.8M responses/day (~25M/month),
+  so Builder could not last a month.
+- **Read back at 19:36:**
+  - No 402s after 19:34:59.
+  - `/book-depth` 200 for both series with 8 rungs a side, and all four bands `ok`. cNGN read `index_stale`
+    (`EIF_Stale`) for about a minute until the feed publisher posted.
+  - command.numofx.com `/api/venue/market?symbol=cNGN-31DEC26` open, 7 bids and 7 asks, 0.00066507 / 0.00066713.
+  - Stops health `ok`, ticking, 1 armed. The book maker updated its spline at 19:35:33.
+
 ## 2026-12-13 ~11:53–11:57 UTC: off-chain order entry closed, POST /orders answers 410 (markets ecf3daf7, ECS)
 
 - **Why:** the makers quote the OnchainBooks and every off-chain maker is at 0 replicas, so an order posted to the
