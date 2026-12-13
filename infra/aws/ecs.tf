@@ -276,6 +276,9 @@ resource "aws_ecs_task_definition" "markets" {
       # They are stated here rather than left to defaults so a missing variable can
       # never quietly weaken enforcement again.
       { name = "ENFORCE_ORDER_SIGNATURES", value = "true" },
+      # 2026-12-13: the makers quote the OnchainBook; an order posted to the off-chain matcher rests unfilled. POST
+      # /orders answers 410; cancels, reads and the matcher's book indexing are unaffected.
+      { name = "OFFCHAIN_ORDERS_CLOSED", value = "true" },
       { name = "ENFORCE_CANCEL_SIGNATURES", value = "true" },
       { name = "ENFORCE_MATCHING_CUSTODY", value = "true" },
       { name = "ENFORCE_ACTION_DATA_INVARIANTS", value = "true" },

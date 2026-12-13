@@ -658,7 +658,15 @@ func tradingPausedError(symbol string) string {
 	return "trading_paused: the venue has paused " + symbol + "; open positions stay as they are and orders resume when the pause lifts"
 }
 
+// offchainOrdersClosedError is what POST /orders answers while OFFCHAIN_ORDERS_CLOSED is on. The leading token is
+// stable so clients can map it.
+const offchainOrdersClosedError = "offchain_orders_closed: the off-chain order book is closed; trade on the onchain book (POST /book-takes, POST /custodian, or the OnchainBook contract)"
+
 func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.OffchainOrdersClosed {
+		writeJSON(w, http.StatusGone, map[string]string{"error": offchainOrdersClosedError, "docs": "https://docs.numofx.com/onchain-book"})
+		return
+	}
 	var req createOrderRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})

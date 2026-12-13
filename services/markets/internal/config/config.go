@@ -32,6 +32,10 @@ type Config struct {
 	// every order, so turn it on only after the mismatch logs show a clean run against real
 	// traffic. Signatures are checked and logged either way.
 	EnforceOrderSignatures bool
+	// OffchainOrdersClosed (OFFCHAIN_ORDERS_CLOSED) refuses every new POST /orders with 410. The makers quote the
+	// OnchainBook, not the off-chain matcher, so an order posted here rests unfilled. Cancels, reads and the
+	// matcher's book indexing are unaffected.
+	OffchainOrdersClosed bool
 	// EnforceCancelSignatures rejects a cancel whose signature does not authorize it. Off by
 	// default and rolled out the same way as EnforceOrderSignatures: the signature is checked and
 	// logged either way, and enforcement is flipped on only once the logs show real clients are
@@ -239,6 +243,7 @@ func Load() (Config, error) {
 		MatchingAddress:         os.Getenv("MATCHING_ADDRESS"),
 		EnforceMatchingCustody:  getenvBool("ENFORCE_MATCHING_CUSTODY", true),
 		EnforceOrderSignatures:  getenvBool("ENFORCE_ORDER_SIGNATURES", false),
+		OffchainOrdersClosed:    getenvBool("OFFCHAIN_ORDERS_CLOSED", false),
 		EnforceCancelSignatures: getenvBool("ENFORCE_CANCEL_SIGNATURES", false),
 		TradeModuleAddress:      os.Getenv("TRADE_MODULE_ADDRESS"),
 		ExecutorURL:             os.Getenv("EXECUTOR_URL"),
