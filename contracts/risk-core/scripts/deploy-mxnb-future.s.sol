@@ -414,8 +414,17 @@ contract DeployMxnbFuture is Utils {
     vm.serializeUint(obj, "bookMarketId", params.bookMarketId);
     vm.serializeUint(obj, "bookTick", BOOK_TICK);
     vm.serializeUint(obj, "bookLot", BOOK_LOT);
+    vm.serializeUint(obj, "bookTakerFee", BOOK_TAKER_FEE);
+    vm.serializeUint(obj, "bookTakeMaxAge", BOOK_TAKE_MAX_AGE);
+    vm.serializeUint(obj, "bookMaxTtl", BOOK_MAX_TTL);
+    vm.serializeUint(obj, "bookMaxMakers", BOOK_MAX_MAKERS);
+    vm.serializeUint(obj, "bookSelfPricedTtlCap", BOOK_SELF_PRICED_TTL_CAP);
+    vm.serializeUint(obj, "bookMinLots", BOOK_MIN_LOTS);
+    vm.serializeUint(obj, "bookMaxOrders", BOOK_MAX_ORDERS);
     vm.serializeUint(obj, "subId", d.subId);
     vm.serializeUint(obj, "expiry", params.expiry);
+    // listing marks the series at this time: a mark after it is the keeper's
+    vm.serializeUint(obj, "listedAt", d.future.futureContracts(d.subId).lastMarkTime);
     vm.serializeUint(obj, "lastTradeTime", params.lastTradeTime);
     vm.serializeUint(obj, "contractSize", params.contractSize);
     vm.serializeUint(obj, "initialMark", params.initialMark);
