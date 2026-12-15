@@ -11,6 +11,27 @@ use it.
 - **The first deployment** still holds 6 accounts: the owner's test accounts, with no positions at v3's deploy. Each
   wallet can `exit` it at any time. Nothing new is opened there.
 
+**Configuration on chain**, read 2026-12-15 at block 70,755,885. Every `Queued`, `QueueCancelled`, `Allowed`, `Paused`
+and ownership event since each deploy was read, then confirmed with `allowed`, `eta`, `paused`, `owner` and
+`pendingOwner`.
+
+| | v3 `0x082e…062C` (live) | First `0xD8EB…dfd6` |
+| --- | --- | --- |
+| Owner | the vault `0x1dcA…F435`; no pending owner | the same |
+| Paused | no | no |
+| Manager | MarginEngine v2 `0x0705…0950` | the same |
+| Assets | cash `0xA74E…4272`, EURC escrow `0xfD2A…cD9` | the same |
+| Book | OnchainBook v3 `0x22B2…D3D1` | none: v2 `0x83C5…89d5` and cNGN `0x5a35…8Bd4` disallowed 2026-12-01 (blocks 64,741,524 and 64,742,905) |
+| Module, KeyModule | OnchainBook v3 | none |
+| Changes since deploy | none: only the constructor's allowlist | the two disallows, and the queue entries below |
+
+- **v3** has never used the queue.
+- **The first deployment's queue** holds two entries from 2026-12-01: OnchainBook v3 as Book and as Module (blocks
+  64,717,477 and 64,717,620), due 2026-12-03 14:04 UTC. They were never enabled, and v3 was deployed instead. Both
+  passed `GRACE` (7 days) on 2026-12-10, so `enable` now reverts `BC_QueueExpired`. Their `eta` values stay in
+  storage until the owner calls `cancelQueued`.
+- **So the first deployment** can only take deposits, withdrawals and exits: no take or action passes its allowlist.
+
 Option A of `onchain-fifo-book-scope.md`, decided by the owner 2026-11-19: a contract holds app users' trading
 accounts so the OnchainBooks can act on them, built now, and accounts migrate into it mid-series once it is reviewed.
 EURC-31DEC26 lists on time on today's path (`Matching` + `BookTakeModule`).
