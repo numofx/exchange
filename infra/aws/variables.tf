@@ -112,7 +112,9 @@ variable "image_markets" {
   # ecs.tf). Rollback is e6685d724fe7 with the env line removed; no migration.
   # 2026-12-15: main 94ed3b9f (bfe6e4b8: /integrations serves the BaiBai PropVault as cNGN_USDC, PROPAMM_* on the
   # markets task). Rollback is ecf3daf72147 with propamm_vault_address = ""; no migration.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:94ed3b9fb4ba"
+  # 2026-12-15: main 3c772a0c (a stale index's EIF_Stale / CLF_DataTooOld revert is band_status index_stale, not
+  # unreadable; the matcher retries those reverts). Rollback is 94ed3b9fb4ba, in one apply; no migration.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:3c772a0cbda3"
 }
 
 variable "image_execution" {

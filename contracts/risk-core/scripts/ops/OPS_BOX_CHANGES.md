@@ -5,6 +5,19 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-15 ~23:35 UTC: markets 3c772a0c, a stale index reads index_stale, not unreadable (ECS)
+
+- **Why.** During the EURC outage below, `/markets` said `band_status: "unreadable"`: markets matched only
+  `BLF_DataTooOld`, and EurcIndexFeed reverts `EIF_Stale(bytes32,uint64)`. Now `EIF_Stale` and `CLF_DataTooOld` are
+  `index_stale` too, and the matcher retries both as balance-dependent.
+- **Image** `markets:3c772a0cbda3`. Plan: markets, matcher and migrate task definitions, the image the only change.
+  Applied through `with-matcher-mute.sh`: old matcher task STOPPED, heartbeat fresh, unmuted. Task definitions:
+  markets :88, matcher :85, only new tasks running. Migrate re-imaged, not run.
+- **Read back:** `/markets` EURC-31DEC26 and cNGN-31DEC26 `band_status: ok` with an index. The stale path is proved by
+  `TestAStaleIndexIsErrIndexStale` (fails with `EIF_Stale` removed), not on mainnet.
+- **Also:** swap-app 059fb15 (Vercel): Earn says a base's prices are paused when its listed series has no index.
+- **Rollback:** markets `94ed3b9fb4ba`, in one apply through the mute.
+
 ## 2026-12-14 22:32 – 2026-12-15 ~22:02 UTC: EURC index stale ~23.5 h, keeper relayer out of gas; owner topped it up
 
 - **Found:** swap.numofx.com Earn showed "No open EUR futures". `/markets` had EURC-31DEC26 listed and open but
