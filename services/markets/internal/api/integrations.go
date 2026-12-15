@@ -161,6 +161,10 @@ func parseBoundedQueryInt(r *http.Request, name string, fallback int, maximum in
 }
 
 func (s *Server) handleIntegrationOrderbook(w http.ResponseWriter, r *http.Request) {
+	if s.isPropAMMTicker(r) {
+		s.handlePropAMMOrderbook(w, r)
+		return
+	}
 	market, ok := s.resolveIntegrationMarket(w, r)
 	if !ok {
 		return
@@ -249,12 +253,10 @@ func buildIntegrationLevels(items []orders.Order, orientation marketOrientation,
 
 func (s *Server) handleIntegrationTickers(w http.ResponseWriter, r *http.Request) {
 	tickers := []integrationTicker{}
-	if s.instruments == nil {
-		writeJSON(w, http.StatusOK, tickers)
-		return
+	var markets []instruments.Metadata
+	if s.instruments != nil {
+		markets = s.instruments.Enabled()
 	}
-
-	markets := s.instruments.Enabled()
 	sort.Slice(markets, func(i, j int) bool { return markets[i].Symbol < markets[j].Symbol })
 
 	for _, market := range markets {
@@ -267,6 +269,14 @@ func (s *Server) handleIntegrationTickers(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			slog.Error("integration ticker", "market", market.Symbol, "error", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load tickers"})
+			return
+		}
+		tickers = append(tickers, ticker)
+	}
+	if s.propamm != nil {
+		ticker, err := s.propammTicker(r)
+		if err != nil {
+			writePropAMMError(w, "tickers", err)
 			return
 		}
 		tickers = append(tickers, ticker)
@@ -353,6 +363,10 @@ func optionalDecimal(raw string, scale int, roundUp bool) *string {
 }
 
 func (s *Server) handleIntegrationTrades(w http.ResponseWriter, r *http.Request) {
+	if s.isPropAMMTicker(r) {
+		s.handlePropAMMTrades(w, r)
+		return
+	}
 	market, ok := s.resolveIntegrationMarket(w, r)
 	if !ok {
 		return

@@ -175,6 +175,12 @@ type Config struct {
 	// ONCHAIN_BOOK_V2_ADDRESS (spec C4), ONCHAIN_BOOK_CNGN_ADDRESS and ONCHAIN_BOOK_V3_ADDRESS (resting orders), each
 	// with its <NAME>_START_BLOCK. Empty, nothing is indexed.
 	OnchainBooks []OnchainBookSource
+
+	// PropAMM is the BaiBai PropVault the integrations endpoints serve as the spot pair (spot trades against it,
+	// routed by aggregators, since the off-chain spot books were delisted): PROPAMM_VAULT_ADDRESS, its base and quote
+	// tokens (PROPAMM_BASE_ADDRESS, PROPAMM_QUOTE_ADDRESS, with PROPAMM_BASE_SYMBOL / PROPAMM_QUOTE_SYMBOL) and its
+	// deploy block (PROPAMM_START_BLOCK). All or none; none leaves the endpoints serving the registry alone.
+	PropAMM *PropAMMSource
 	// OptionSeries (OPTION_SERIES, a JSON array) are the listed option expiries, each strike a call and a put market
 	// (option_series.go). Unset, no options are listed.
 	OptionSeries []OptionSeries
@@ -393,6 +399,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if err := cfg.loadOnchainBooks(os.Getenv); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.loadPropAMM(os.Getenv); err != nil {
 		return Config{}, err
 	}
 
@@ -856,4 +865,65 @@ func (c *Config) loadOnchainBook(name, address, startBlock string) error {
 // OnchainBookEnabled reports whether any book's fills are indexed.
 func (c Config) OnchainBookEnabled() bool {
 	return len(c.OnchainBooks) > 0
+}
+
+// PropAMMSource is one PropVault and its pair. Addresses are lower case.
+type PropAMMSource struct {
+	Vault       string
+	Base        string
+	Quote       string
+	BaseSymbol  string
+	QuoteSymbol string
+	StartBlock  uint64
+}
+
+func (c *Config) loadPropAMM(getenv func(string) string) error {
+	c.PropAMM = nil
+	vault := strings.ToLower(strings.TrimSpace(getenv("PROPAMM_VAULT_ADDRESS")))
+	base := strings.ToLower(strings.TrimSpace(getenv("PROPAMM_BASE_ADDRESS")))
+	quote := strings.ToLower(strings.TrimSpace(getenv("PROPAMM_QUOTE_ADDRESS")))
+	start := strings.TrimSpace(getenv("PROPAMM_START_BLOCK"))
+	if vault == "" && base == "" && quote == "" && start == "" {
+		return nil
+	}
+	for name, addr := range map[string]string{"PROPAMM_VAULT_ADDRESS": vault, "PROPAMM_BASE_ADDRESS": base, "PROPAMM_QUOTE_ADDRESS": quote} {
+		if !isHexAddress(addr) {
+			return fmt.Errorf("%s must be an address when any PROPAMM_* is set, got %q", name, addr)
+		}
+	}
+	block, err := strconv.ParseUint(start, 10, 64)
+	if err != nil || block == 0 {
+		return fmt.Errorf("PROPAMM_START_BLOCK must be the vault's deploy block, got %q", start)
+	}
+	if strings.TrimSpace(c.ChainRPCURL) == "" {
+		return fmt.Errorf("PROPAMM_VAULT_ADDRESS needs CHAIN_RPC_URL")
+	}
+	c.PropAMM = &PropAMMSource{
+		Vault:       vault,
+		Base:        base,
+		Quote:       quote,
+		BaseSymbol:  getenvOr(getenv, "PROPAMM_BASE_SYMBOL", "cNGN"),
+		QuoteSymbol: getenvOr(getenv, "PROPAMM_QUOTE_SYMBOL", "USDC"),
+		StartBlock:  block,
+	}
+	return nil
+}
+
+func getenvOr(getenv func(string) string, key, fallback string) string {
+	if v := strings.TrimSpace(getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func isHexAddress(s string) bool {
+	if len(s) != 42 || !strings.HasPrefix(s, "0x") {
+		return false
+	}
+	for _, c := range s[2:] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }

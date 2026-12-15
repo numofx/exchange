@@ -24,6 +24,7 @@ import (
 	"github.com/numofx/matching-backend/internal/instruments"
 	"github.com/numofx/matching-backend/internal/options"
 	"github.com/numofx/matching-backend/internal/orders"
+	"github.com/numofx/matching-backend/internal/propamm"
 	"github.com/numofx/matching-backend/internal/wsauth"
 )
 
@@ -43,7 +44,9 @@ type Server struct {
 	withdrawals *withdrawalService
 	bookTakes   *bookTakeService
 	custodian   *custodianService
-	bookDepth   *bookDepthService
+	// propamm is the PropVault the integrations endpoints serve as the spot pair; nil when unconfigured.
+	propamm   *propamm.Vault
+	bookDepth *bookDepthService
 	// custodianStops holds stop losses on custodian accounts and fires them; nil without the custodian, the book
 	// quote or a database.
 	custodianStops *custodianStopService
@@ -280,6 +283,7 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, registry *instruments.Regi
 		deposits:     newDepositService(cfg, signatures, pool),
 		perp:         newPerpStateReader(cfg),
 		futureSeries: futureSeries,
+		propamm:      newPropAMM(cfg),
 		optionSeries: newOptionSeriesReaders(cfg),
 		indexLag:     newIndexLagGate(cfg),
 		hub:          events.NewHub(pool, cfg, slog.Default()),
@@ -328,6 +332,11 @@ func (s *Server) Run(ctx context.Context) error {
 	// The custodian's account index, rebuilt in the background: GET /custodian/accounts answers 503 until it is.
 	if s.custodian != nil {
 		go s.custodian.index.run(hubCtx)
+	}
+	// The PropVault's swap tape, indexed in the background: its integrations trades and volumes answer 503 until synced.
+	slog.Info("propamm_config", "enabled", s.propamm != nil)
+	if s.propamm != nil {
+		go s.propamm.Run(hubCtx)
 	}
 	// Stop losses: armed stops are watched against the books and relayed at their triggers.
 	slog.Info("custodian_stops_config", "enabled", s.custodianStops != nil)
