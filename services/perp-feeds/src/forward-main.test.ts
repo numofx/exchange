@@ -5,7 +5,7 @@ import { keccak256, toHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { loadForwardConfig } from './forward-config.js';
-import { coverDeficit, obtainSigner } from './forward-main.js';
+import { checkIndexSource, coverDeficit, obtainSigner, postsReports } from './forward-main.js';
 
 const config = loadForwardConfig({
   RPC_URL: 'http://127.0.0.1:8545',
@@ -55,5 +55,44 @@ describe('VM pool deficit cover', () => {
     const alerts: string[] = [];
     await coverDeficit({ coverPoolDeficit: async () => Promise.reject(new Error('rpc down')) }, async (key) => void alerts.push(key));
     assert.deepEqual(alerts, ['pool-deficit-error']);
+  });
+});
+
+describe('index source', () => {
+  const FEED = `0x${'33'.repeat(20)}` as const;
+  // a feed that answers only the getters it has: a StreamsIndexAdapter's index answers adapter(), a ChainlinkSpotFeed aggregator()
+  const feed = (answers: string[]) => ({
+    read: async <T>(_address: unknown, _abi: unknown, fn: string): Promise<T> => {
+      if (!answers.includes(fn)) throw new Error('execution reverted');
+      return `0x${'44'.repeat(20)}` as T;
+    },
+  });
+  const streams = feed(['adapter']);
+  const chainlink = feed(['aggregator']);
+  const v3 = (INDEX_SOURCE: 'streams' | 'chainlink') => ({ FUTURE_VERSION: 'v3' as const, INDEX_SOURCE, INDEX_FEED: FEED });
+
+  it('posts reports only for a streams v3 index', () => {
+    assert.equal(postsReports({ FUTURE_VERSION: 'v3', INDEX_SOURCE: 'streams' }), true);
+    assert.equal(postsReports({ FUTURE_VERSION: 'v3', INDEX_SOURCE: 'chainlink' }), false);
+    assert.equal(postsReports({ FUTURE_VERSION: 'v2', INDEX_SOURCE: 'streams' }), false);
+  });
+
+  it('accepts each source on its own kind of feed', async () => {
+    await checkIndexSource(v3('streams'), streams as never);
+    await checkIndexSource(v3('chainlink'), chainlink as never);
+  });
+
+  it('refuses a Data Streams index named chainlink: no one would post, and it would go stale', async () => {
+    await assert.rejects(checkIndexSource(v3('chainlink'), streams as never), /INDEX_SOURCE=chainlink/);
+  });
+
+  it('refuses a Chainlink feed named streams, and a feed that answers both or neither', async () => {
+    await assert.rejects(checkIndexSource(v3('streams'), chainlink as never), /INDEX_SOURCE=streams/);
+    await assert.rejects(checkIndexSource(v3('streams'), feed(['adapter', 'aggregator']) as never));
+    await assert.rejects(checkIndexSource(v3('chainlink'), feed([]) as never));
+  });
+
+  it('checks nothing before v3', async () => {
+    await checkIndexSource({ FUTURE_VERSION: 'v2', INDEX_SOURCE: 'streams', INDEX_FEED: FEED }, feed([]) as never);
   });
 });

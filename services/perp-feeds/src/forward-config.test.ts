@@ -53,6 +53,33 @@ describe('forward config', () => {
     assert.throws(() => loadForwardConfig(env({ FORWARD_SIGNER_KMS_KEY_ID: 'k', FUTURE_VERSION: 'v3' })));
   });
 
+  it('needs Data Streams credentials on a streams v3 index, and none on a Chainlink one', () => {
+    const v3 = { FORWARD_SIGNER_KMS_KEY_ID: 'k', FUTURE_VERSION: 'v3', BASE_SYMBOL: 'MXNB' };
+    assert.throws(() => loadForwardConfig(env(v3)), /DATA_STREAMS_USERNAME/);
+    assert.equal(loadForwardConfig(env({ ...v3, DATA_STREAMS_USERNAME: 'u', DATA_STREAMS_SECRET: 's' })).INDEX_SOURCE, 'streams');
+    const config = loadForwardConfig(env({ ...v3, INDEX_SOURCE: 'chainlink' }));
+    assert.equal(config.INDEX_SOURCE, 'chainlink');
+    assert.equal(config.DATA_STREAMS_USERNAME, undefined);
+  });
+
+  it('refuses a Chainlink index off v3, and with the testnet stand-in', () => {
+    assert.throws(
+      () => loadForwardConfig(env({ FORWARD_SIGNER_KMS_KEY_ID: 'k', FUTURE_VERSION: 'v2', INDEX_SOURCE: 'chainlink' })),
+      /v3 future only/,
+    );
+    assert.throws(
+      () =>
+        loadForwardConfig(
+          env({
+            CHAIN_ID: '84532', FORWARD_SIGNER_KEY: KEY, FUTURE_VERSION: 'v3', INDEX_SOURCE: 'chainlink',
+            DATA_STREAMS_STANDIN_KEY: KEY, STANDIN_BASE_USD: '1', STANDIN_QUOTE_USD: '1',
+          }),
+        ),
+      /not with INDEX_SOURCE=chainlink/,
+    );
+    assert.throws(() => loadForwardConfig(env({ FORWARD_SIGNER_KMS_KEY_ID: 'k', FUTURE_VERSION: 'v3', INDEX_SOURCE: 'push' })));
+  });
+
   it('needs exactly one signer', () => {
     assert.throws(() => loadForwardConfig(env({ CHAIN_ID: '84532' })), /exactly one/);
     assert.throws(

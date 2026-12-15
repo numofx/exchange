@@ -1,6 +1,6 @@
 import { createKmsAccount } from '@numo/kms-signer';
 import { privateKeyToAccount, type LocalAccount } from 'viem/accounts';
-import type { Address, Hex } from 'viem';
+import { parseAbi, type Address, type Hex } from 'viem';
 
 import { createAlerter, type Alerter } from './alert.js';
 import { createChain, type ContractChain } from './chain.js';
@@ -96,6 +96,35 @@ export function alertTag(config: Pick<ForwardConfig, 'FUTURE_VERSION' | 'BASE_SY
   return config.FUTURE_VERSION === 'v1' ? 'perp-feeds' : `future-feeds ${config.BASE_SYMBOL} ${config.FUTURE_VERSION}`;
 }
 
+/** Whether this process keeps the index fresh by posting Data Streams reports. */
+export function postsReports(config: Pick<ForwardConfig, 'FUTURE_VERSION' | 'INDEX_SOURCE'>): boolean {
+  return config.FUTURE_VERSION === 'v3' && config.INDEX_SOURCE === 'streams';
+}
+
+/**
+ * INDEX_SOURCE against the chain, before anything runs: a Data Streams index named chainlink would go stale with no
+ * one posting, and a Chainlink feed named streams has no adapter to post to. Each kind answers only its own getter.
+ */
+export async function checkIndexSource(
+  config: Pick<ForwardConfig, 'FUTURE_VERSION' | 'INDEX_SOURCE' | 'INDEX_FEED'>,
+  chain: Pick<ContractChain, 'read'>,
+): Promise<void> {
+  if (config.FUTURE_VERSION !== 'v3') return;
+  const answers = async (fn: 'adapter' | 'aggregator') =>
+    chain.read<Address>(config.INDEX_FEED, indexSourceAbi, fn).then(() => true, () => false);
+  const [adapter, aggregator] = [await answers('adapter'), await answers('aggregator')];
+  const want = config.INDEX_SOURCE === 'streams' ? adapter : aggregator;
+  const other = config.INDEX_SOURCE === 'streams' ? aggregator : adapter;
+  if (!want || other) {
+    throw new Error(
+      `INDEX_SOURCE=${config.INDEX_SOURCE} but index feed ${config.INDEX_FEED} answers ` +
+        `adapter(): ${adapter}, aggregator(): ${aggregator}`,
+    );
+  }
+}
+
+export const indexSourceAbi = parseAbi(['function adapter() view returns (address)', 'function aggregator() view returns (address)']);
+
 async function main() {
   // Every RPC call this process makes is counted and logged as "rpc_calls" each minute.
   installRpcCounter();
@@ -103,12 +132,10 @@ async function main() {
   const alert = createAlerter(config.ALERT_WEBHOOK_URL || undefined, undefined, undefined, undefined, alertTag(config));
   const signer = await obtainSigner(config, alert);
   const chain = createChain(config, signer);
-  // v3: the index is a Data Streams adapter, fresh only while reports are posted. Posting runs first each tick,
-  // so the mark and the fixing sample read a fresh index.
-  const streams =
-    config.FUTURE_VERSION === 'v3'
-      ? new StreamsPoster(config, chain, alert, await reportSource(config, chain))
-      : undefined;
+  // v3 on Data Streams: the index is an adapter, fresh only while reports are posted. Posting runs first each tick,
+  // so the mark and the fixing sample read a fresh index. On a Chainlink push feed nothing is posted.
+  await checkIndexSource(config, chain);
+  const streams = postsReports(config) ? new StreamsPoster(config, chain, alert, await reportSource(config, chain)) : undefined;
   if (streams) {
     await streams.checkCadence();
     await postReports(streams, alert);

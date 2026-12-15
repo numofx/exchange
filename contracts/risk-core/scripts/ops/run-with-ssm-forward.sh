@@ -19,7 +19,8 @@
 #
 # A v3 series (FUTURE_VERSION=v3 in its env file) also posts Data Streams reports, with the subscription's
 # credentials from /numo/data-streams (username, hmac_secret): that path, not /numo/feeds, because it is the
-# subscription's own (infra/aws/secrets.tf). The ops box reads it through ops_box_ssm_paths.
+# subscription's own (infra/aws/secrets.tf). The ops box reads it through ops_box_ssm_paths. A v3 series on a
+# Chainlink push feed (INDEX_SOURCE=chainlink, MXNB) posts nothing and is not given them.
 #
 # The forward SIGNER is not here: it is a KMS key, FORWARD_SIGNER_KMS_KEY_ID in the env file, signed
 # with through the instance role's kms:Sign grant. Its private key never reaches the box.
@@ -43,7 +44,7 @@ export ALERT_WEBHOOK_URL="$(get_optional alert_webhook_url)"
 if [ -n "${CARRY_SSM_NAME:-}" ]; then
   CARRY="$(get "$CARRY_SSM_NAME")"; export CARRY
 fi
-if [ "${FUTURE_VERSION:-}" = "v3" ]; then
+if [ "${FUTURE_VERSION:-}" = "v3" ] && [ "${INDEX_SOURCE:-streams}" != "chainlink" ]; then
   streams() {
     aws ssm get-parameter --name "/numo/data-streams/$1" --with-decryption \
       --query Parameter.Value --output text --region "$REGION"
