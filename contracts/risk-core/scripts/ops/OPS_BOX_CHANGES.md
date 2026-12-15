@@ -5,6 +5,17 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-15 ~21:47–21:50 UTC: hedge experiment ended, #60's cNGN half spread 303 → 103 (book-cngn rev 10, ECS)
+
+- **Done.** `MM_BOOK_HALF_SPREAD_TICKS` "303" → "103" in `infra/aws/market-maker-book-cngn.tf` (plan: that value only,
+  task definition 9 → 10). Applied with `with-matcher-mute.sh`; the old task `4608db63…` read STOPPED before the
+  read-back; `d6d603c1…` (rev 10) runs.
+- **Read back (chain, block 70,905,274).** `splines(2,60)` half spread 103, mid 66,102; best ask 0.00066300, best
+  bid 0.00066094.
+- **What the experiment left.** Hedger wallet `0x34f1…bb58`, account 76: $100 cash, short 60 lots at 0.00066315,
+  the other side of one Earn lock (tx `0x626b…fb9d`, 60 lots, all from the hedger, none from #60). Its order 7
+  (90 lots at 0.00066315) now sits behind #60's ask.
+
 ## 2026-12-15 19:36–19:39 UTC: hedge experiment, #60's cNGN half spread 103 → 303 (book-cngn rev 9, ECS)
 
 - **Done.** `MM_BOOK_HALF_SPREAD_TICKS` "103" → "303" in `infra/aws/market-maker-book-cngn.tf`, nothing else (plan:

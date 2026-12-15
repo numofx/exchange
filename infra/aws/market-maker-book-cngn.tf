@@ -93,9 +93,7 @@ resource "aws_ecs_task_definition" "market_maker_book_cngn" {
         { name = "MM_BOOK_SELF_PRICED", value = "true" },
         # #39's ladder: 116 lots x1.2, ten rungs, 5 bps (34 ticks) apart; 15 bps (103 ticks) half spread
         { name = "MM_BOOK_CURVE", value = "116@0,139@34,167@69,200@103,241@137,289@172,346@206,416@240,499@275,599@309" },
-        # HEDGE EXPERIMENT (2026-12-15): 303 = 103 + 200, so a hedger's resting ask at the old best ask fills an Earn
-        # lock first while #60's ask stays inside the lock's 0.5% bound. Restore to 103 when the experiment ends.
-        { name = "MM_BOOK_HALF_SPREAD_TICKS", value = "303" },
+        { name = "MM_BOOK_HALF_SPREAD_TICKS", value = "103" },
         # 10 contracts: the future's OI cap is 30 in all
         { name = "MM_BOOK_MAX_POSITION_LOTS", value = "10000" },
         # 1 tick a lot to 25 bps (172 ticks): the tick is coarse against the lot, so full skew comes at ~0.17 contract
