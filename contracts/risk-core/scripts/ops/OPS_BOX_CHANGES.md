@@ -5,6 +5,35 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-15 23:46–23:50 UTC: MXNB-31DEC26 setup batch landed: engine market 3 (MXN) (SSM)
+
+- **Deployed earlier** (laptop, `jason` 0x971C…2e9c, blocks 70,933,189–194, `eba1c4c8`): future `0x48C9…926e`, index
+  ChainlinkSpotFeed `0x074C…08d3` on Chainlink MXN / USD, forward feed `0xe64d…52E9` (signer `0xd65F…3650`).
+- **New worktree** `/home/ec2-user/exchange-mxnb-ops` (ec2-user, `git worktree add --detach` from `exchange-ops`, at
+  `2fe014b1`). `exchange-ops` itself was not moved: its checkout to `origin/main` refused over 14 uncommitted entries
+  (4 modified: `DEPLOYER_AUDITED_TXS.json`, `check_signer_balance.py`, `propose_margin_engine_v2_batch.py`,
+  `propose_onchain_book_batch.py`; untracked v3 book artifacts and proposers). Left as found; **still to reconcile**
+  against main. Dry run on the box (SSM `cb15139c-…`): 5 gates passed, digests identical to the laptop's.
+- **Proposed** as transient unit `numo-mxnb-setup` (`systemd-run --uid=ec2-user`, `run-with-ssm-mark.sh
+  propose_mxnb_future_batch.py mxnb-setup --propose`, SSM `82151fd5-…`), approved by the owner one at a time:
+
+  | # | Action | MPCVault | Tx |
+  |---|---|---|---|
+  | 0 | future `acceptOwnership()` | `7d10a314-…` | `0x2ba8f8ee…c407` |
+  | 1 | forward feed `acceptOwnership()` | `2aa3d223-…` | `0x34d9d281…52ed` |
+  | 2 | index `acceptOwnership()` | `d372d057-…` | `0x3b86d146…cdf` |
+  | 3 | `createMarket("MXN")` | `d908859a-…` | `0xcc066ed5…66fb` |
+  | 4 | `setOraclesForMarket(3, index, 0, 0)` | `d94b3932-…` | `0x81fe5d82…4236` |
+  | 5 | `whitelistAsset(future, 3, Future)` | `ff165fcb-…` | `0x6f6f6882…1ec3` |
+  | 6 | `setFutureMarginRequirements(3, 0.1, 0.15)` | `bcfecf65-…` | `0x79a5f63c…49a3` |
+
+  The unit exited `mxnb-setup: done.`
+- **Read back:** `lastMarketId` 3; market 3's future `0x48C9…926e`, spot feed `0x074C…08d3`, margin MM 0.1 / IM 0.15;
+  all three contracts owned by the vault; markets 1 and 2 unchanged. Opens nothing: the cap is still 0 and the future is
+  not on the TradeModule (`mxnb-enable`, after the keeper marks).
+- **Relayer funded** (owner): 0.0128 ETH to `0xEEa4…5321` (`forward_relayer_key_v2_eurc`), tx `0x997d363f…eb4e`, for
+  the MXNB keeper (`docs/mxnb-31dec26-keeper-runsheet.md`), not yet installed.
+
 ## 2026-12-15 ~23:35 UTC: markets 3c772a0c, a stale index reads index_stale, not unreadable (ECS)
 
 - **Why.** During the EURC outage below, `/markets` said `band_status: "unreadable"`: markets matched only
