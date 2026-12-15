@@ -220,6 +220,80 @@ contract OnchainBookFifoTest is OnchainBookBase {
     assertEq(filled, 1000 * LOT);
   }
 
+  /// Short of its amount inside its limit, a fill-or-kill reverts and nothing moves: not the taker, the resting order
+  /// it would have filled, nor the spline. The same amount less 100 lots fills in full in one take.
+  function testFillOrKillShortLeavesEverythingAsItWas() public {
+    book.removeMaker(mkt, carolAcc);
+    uint id = _rest(dave, daveAcc, false, 300, ASK - 50 * TICK);
+    // inside ASK: dave's 300, then alice's 1,000; alice's next 2,000 sit 50 ticks out, past the limit
+    int bobPos = _pos(bobAcc);
+    int bobCash = _cash(bobAcc);
+    int daveCash = _cash(daveAcc);
+    vm.prank(bob);
+    vm.expectRevert(OnchainBook.OB_BelowMinFill.selector);
+    book.placeOrder(_po(bobAcc, true, 1400, ASK, OnchainBook.OrderType.FillOrKill), "");
+    assertEq(_pos(bobAcc), bobPos, "taker: no position");
+    assertEq(_cash(bobAcc), bobCash, "taker: no fee, no cash");
+    assertEq(_pos(daveAcc), 0, "resting maker: untouched");
+    assertEq(_cash(daveAcc), daveCash);
+    assertEq(_lots(id), 300, "the resting order keeps its lots");
+    assertEq(_pos(aliceAcc), 0, "spline: untouched");
+
+    (uint filled, uint avg,) = _place(bob, _po(bobAcc, true, 1300, ASK, OnchainBook.OrderType.FillOrKill));
+    assertEq(filled, 1300 * LOT, "exactly the depth inside the limit");
+    assertEq(_pos(bobAcc), bobPos + int(1300 * LOT));
+    assertEq(avg, (300 * (ASK - 50 * TICK) + 1000 * ASK) / 1300);
+    assertEq(_lots(id), 0);
+  }
+
+  /// A take cut short by maxLevels is short like any other: the fill-or-kill reverts rather than fill what it reached.
+  function testFillOrKillCutShortByMaxLevelsReverts() public {
+    book.removeMaker(mkt, carolAcc);
+    _rest(dave, daveAcc, false, 300, ASK - 50 * TICK);
+    OnchainBook.PlaceOrder memory q = _po(bobAcc, true, 500, 2e18, OnchainBook.OrderType.FillOrKill);
+    q.maxLevels = 1; // dave's level only
+    vm.prank(bob);
+    vm.expectRevert(OnchainBook.OB_BelowMinFill.selector);
+    book.placeOrder(q, "");
+    assertEq(_pos(bobAcc), 0);
+    q.maxLevels = 2;
+    (uint filled,,) = _place(bob, q);
+    assertEq(filled, 500 * LOT);
+  }
+
+  /// The amount is whole lots: a fraction of a lot is dropped before the check, so it never makes a fill-or-kill
+  /// revert, and is never filled.
+  function testFillOrKillDropsAFractionOfALot() public {
+    OnchainBook.PlaceOrder memory q = _po(bobAcc, true, 100, ASK, OnchainBook.OrderType.FillOrKill);
+    q.amount += LOT / 2;
+    (uint filled,,) = _place(bob, q);
+    assertEq(filled, 100 * LOT);
+    assertEq(_pos(bobAcc), int(100 * LOT));
+  }
+
+  /// Reduce-only clamps the amount to the position before the check: a reduce-only fill-or-kill for more than the
+  /// position fills the position, and does not revert.
+  function testReduceOnlyFillOrKillIsClampedToThePosition() public {
+    _place(bob, _po(bobAcc, true, 100, ASK, OnchainBook.OrderType.FillOrKill));
+    OnchainBook.PlaceOrder memory q = _po(bobAcc, false, 300, BID, OnchainBook.OrderType.FillOrKill);
+    q.reduceOnly = true;
+    (uint filled,,) = _place(bob, q);
+    assertEq(filled, 100 * LOT, "the position, not the 300 asked");
+    assertEq(_pos(bobAcc), 0);
+  }
+
+  /// Self-trade DecrementTake shrinks the take by the taker's own crossing order, which leaves the fill-or-kill short.
+  function testFillOrKillDecrementedBySelfTradeReverts() public {
+    book.removeMaker(mkt, carolAcc);
+    _rest(bob, bobAcc, false, 200, ASK - 50 * TICK);
+    OnchainBook.PlaceOrder memory q = _po(bobAcc, true, 300, ASK, OnchainBook.OrderType.FillOrKill);
+    q.selfTradeMode = OnchainBook.SelfTradeMode.DecrementTake;
+    vm.prank(bob);
+    vm.expectRevert(OnchainBook.OB_BelowMinFill.selector);
+    book.placeOrder(q, "");
+    assertEq(_pos(bobAcc), 0);
+  }
+
   function testAPriceOffTheTickIsRefused() public {
     vm.prank(dave);
     vm.expectRevert(OnchainBook.OB_InvalidOrder.selector);
