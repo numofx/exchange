@@ -843,3 +843,32 @@ variable "custodian_deploy_block" {
   type    = number
   default = 64734121 # BOOK_CUSTODIAN_V3.json deployBlock (a lower bound: created at 64,734,731)
 }
+
+# The BaiBai PropVault (v2.2, deployed by Spire, owned by MPCVault 0xCC32…3aa7 since 2026-12-11) that /integrations
+# serves as the cNGN_USDC spot pair: spot trades against it since the off-chain spot books were delisted. Empty
+# leaves the PROPAMM_* env out of the markets task.
+variable "propamm_vault_address" {
+  type    = string
+  default = "0x22a87930822ca6abF1Cae26b36b638Ef8345c47E"
+  validation {
+    condition     = var.propamm_vault_address == "" || can(regex("^0x[0-9a-fA-F]{40}$", var.propamm_vault_address))
+    error_message = "propamm_vault_address must be an address or empty."
+  }
+}
+
+# The vault's listed base (cNGN, the token itself, not the venue's wrapped asset) and its quote (USDC).
+variable "propamm_base_address" {
+  type    = string
+  default = "0x46C85152bFe9f96829aA94755D9f915F9B10EF5F"
+}
+
+variable "propamm_quote_address" {
+  type    = string
+  default = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+}
+
+# The vault's deploy block (the first block with its code): the swap index reads its Swap events from here.
+variable "propamm_start_block" {
+  type    = number
+  default = 64968685
+}

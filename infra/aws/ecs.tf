@@ -183,6 +183,15 @@ locals {
   # v3, docs/onchain-book-v3-runsheet.md step 8) moves BOOK_TAKE_BOOKS in the same apply. distinct: one book then (set both to the
   # same spelling).
   book_take_books = join(",", distinct([var.onchain_book_v2_maker_book, var.onchain_book_cngn_maker_book]))
+  # The BaiBai PropVault /integrations serves as the cNGN_USDC spot pair (markets bfe6e4b8+). API only: nothing else
+  # reads it. Absent while the vault address is empty, so the task definition does not change.
+  markets_propamm_env = var.propamm_vault_address == "" ? [] : [
+    { name = "PROPAMM_VAULT_ADDRESS", value = var.propamm_vault_address },
+    { name = "PROPAMM_BASE_ADDRESS", value = var.propamm_base_address },
+    { name = "PROPAMM_QUOTE_ADDRESS", value = var.propamm_quote_address },
+    { name = "PROPAMM_START_BLOCK", value = tostring(var.propamm_start_block) },
+  ]
+
   markets_book_take_env = var.book_take_module_address == "" ? [] : [
     { name = "BOOK_TAKE_MODULE_ADDRESS", value = var.book_take_module_address },
     { name = "BOOK_TAKE_BOOKS", value = local.book_take_books },
@@ -296,7 +305,7 @@ resource "aws_ecs_task_definition" "markets" {
       { name = "EXECUTOR_WITHDRAW_TIMEOUT", value = "45s" },
       # The books' addresses here too (not indexed by the API: only the matcher runs book indexers): GET /book-orders and
       # /book-depth's resting levels answer for the books the matcher indexes (OnchainBook v3, 2026-12-01).
-    ], local.future_env, local.markets_deposit_env, local.eurc_spot_env, local.spot_delist_env, local.markets_book_take_env, local.markets_custodian_env, local.onchain_book_env)
+    ], local.future_env, local.markets_deposit_env, local.eurc_spot_env, local.spot_delist_env, local.markets_book_take_env, local.markets_custodian_env, local.onchain_book_env, local.markets_propamm_env)
 
     secrets = [
       { name = "INDEX_STATUS_TOKEN", valueFrom = local.secret_arns.index_status_token },
