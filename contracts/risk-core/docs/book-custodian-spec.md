@@ -1,4 +1,15 @@
-# BookCustodian: spec (2026-11-19; built, reviewed twice, deployed, not yet used)
+# BookCustodian: spec (2026-11-19; built, reviewed twice internally, deployed twice; live: v3 below)
+
+**Live deployment: v3 `0x082e3Ad31D198fE4e04bD7ade5320B380DFA062C`**, superseding the first (below) for new
+accounts. It was deployed 2026-12-01 at block 64,734,121 (`deployments/8453/BOOK_CUSTODIAN_V3.json`,
+`scripts/deploy-book-custodian-v3.s.sol`), owned by the vault from the constructor. The services and the public docs
+use it.
+- **Same code.** Both deployments' runtime bytecode, metadata hash included, equals this source as of `cc44c477`
+  (2026-11-19, the second-review fixes; unchanged since). Checked against the chain 2026-12-15 with immutables masked.
+- **Only the constructor allowlist differs:** MarginEngine v2; OnchainBook v3 `0x22B2…D3D1` as book, module and key
+  module; cash and the EURC escrow. The v2 books are not on it.
+- **The first deployment** still holds 6 accounts: the owner's test accounts, with no positions at v3's deploy. Each
+  wallet can `exit` it at any time. Nothing new is opened there.
 
 Option A of `onchain-fifo-book-scope.md`, decided by the owner 2026-11-19: a contract holds app users' trading
 accounts so the OnchainBooks can act on them, built now, and accounts migrate into it mid-series once it is reviewed.
