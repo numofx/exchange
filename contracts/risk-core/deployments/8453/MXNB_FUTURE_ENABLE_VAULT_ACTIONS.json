@@ -1,0 +1,16 @@
+[
+  {
+    "description": "tradeModule.setDatedFutureAsset(mxnbFuture, true) [fills carry their price to the future]",
+    "to": "0xDea968188598BA0E3F58A56C0fdfF338C74F699f",
+    "value": "0",
+    "data": "0x0ddd8a0400000000000000000000000048c99ae6cb20af12ea676c4eb32147ac2429926e0000000000000000000000000000000000000000000000000000000000000001",
+    "digest": "0xd50e5b4de08fabcb346311e38346409d5f56b0520bafd23756eda04b0df2dab1"
+  },
+  {
+    "description": "mxnbFuture.setTotalPositionCap(engineV2, 115792089237316195423570985008687907853269984665640564039457584007913129639935) [opens it]",
+    "to": "0x48C99AE6Cb20AF12ea676C4eB32147AC2429926e",
+    "value": "0",
+    "data": "0x40a557bd0000000000000000000000000705219a1594d5fc5dc2573da4082caf3e1b0950ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "digest": "0xd9b6176550d81362ab832282933a2dedb0fc5e3f1b3084cba46df0205792b1f7"
+  }
+]
