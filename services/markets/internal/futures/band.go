@@ -45,7 +45,30 @@ const (
 	// errDataTooOld is the index feed's revert when its last update is older than its heartbeat. Every
 	// path that reads the index reverts with it, so fills do too: the band is unknowable, not wide.
 	errDataTooOld = "0x1141796d" // BLF_DataTooOld()
+	// errEIFStale is EurcIndexFeed's: its Data Streams reports are older than indexMaxAge.
+	errEIFStale = "0xe84437ac" // EIF_Stale(bytes32,uint64)
+	// errCLFDataTooOld is ChainlinkSpotFeed's: its Chainlink round is older than the heartbeat.
+	errCLFDataTooOld = "0x7d449601" // CLF_DataTooOld()
 )
+
+// staleReverts are every index feed's "too old" revert, by selector and by name. Any of them is ErrIndexStale.
+var staleReverts = [][2]string{
+	{errDataTooOld, "BLF_DataTooOld"},
+	{errEIFStale, "EIF_Stale"},
+	{errCLFDataTooOld, "CLF_DataTooOld"},
+}
+
+// isStaleRevert is whether a JSON-RPC error carries one of staleReverts.
+func isStaleRevert(message, data string) bool {
+	message, lowerData := strings.ToLower(message), strings.ToLower(data)
+	for _, r := range staleReverts {
+		if strings.Contains(lowerData, r[0]) || strings.Contains(message, r[0]) ||
+			strings.Contains(message, strings.ToLower(r[1])) {
+			return true
+		}
+	}
+	return false
+}
 
 var (
 	one18 = new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil)
@@ -53,7 +76,7 @@ var (
 
 	// ErrIndexStale is a band that cannot be read because the index feed is stale. The chain refuses
 	// every fill then, so the venue does too.
-	ErrIndexStale = errors.New("the future's index feed is stale (BLF_DataTooOld): no fill can settle until it updates")
+	ErrIndexStale = errors.New("the future's index feed is stale: no fill can settle until it updates")
 )
 
 // Band is the fill band at one moment: the index and the band's half-width, both 18dp.
@@ -494,7 +517,7 @@ func (r *Reader) boolCall(ctx context.Context, to, data string) (bool, error) {
 	return value.Sign() != 0, nil
 }
 
-// call is one eth_call at the latest block. A revert carrying BLF_DataTooOld is ErrIndexStale.
+// call is one eth_call at the latest block. A revert carrying any of staleReverts is ErrIndexStale.
 func (r *Reader) call(ctx context.Context, to, data string) (string, error) {
 	return r.callAt(ctx, to, data, "latest")
 }
@@ -534,9 +557,7 @@ func (r *Reader) callAt(ctx context.Context, to, data, block string) (string, er
 		return "", err
 	}
 	if payload.Error != nil {
-		if strings.Contains(strings.ToLower(string(payload.Error.Data)), errDataTooOld) ||
-			strings.Contains(strings.ToLower(payload.Error.Message), errDataTooOld) ||
-			strings.Contains(payload.Error.Message, "BLF_DataTooOld") {
+		if isStaleRevert(payload.Error.Message, string(payload.Error.Data)) {
 			return "", ErrIndexStale
 		}
 		return "", fmt.Errorf("eth_call %s: %s", data[:10], payload.Error.Message)

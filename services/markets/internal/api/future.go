@@ -38,7 +38,7 @@ type futureMarketState struct {
 	IndexPrice          string `json:"index_price,omitempty"`
 	// BandWidth is markIndexBand(expiry): 0.1 is the index -/+ 10%. It narrows before expiry.
 	BandWidth string `json:"band_width,omitempty"`
-	// BandStatus is "ok", "index_stale" (the feed reverts BLF_DataTooOld: nothing can fill) or
+	// BandStatus is "ok", "index_stale" (the feed reverts as too old: nothing can fill) or
 	// "unreadable".
 	BandStatus string `json:"band_status"`
 	// ContractSizeUSDC is a v1 contract, in USDC. A v2 contract is ContractSize of ContractSizeAsset

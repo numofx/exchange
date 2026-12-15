@@ -60,7 +60,10 @@ func TestKnownRevertSelectorsMatchTheirNames(t *testing.T) {
 	if err != nil {
 		t.Skip("cast (foundry) not installed")
 	}
-	signatures := map[string]string{"AC_CannotTransferAssetToOneself": "AC_CannotTransferAssetToOneself(address,uint256)"}
+	signatures := map[string]string{
+		"AC_CannotTransferAssetToOneself": "AC_CannotTransferAssetToOneself(address,uint256)",
+		"EIF_Stale":                       "EIF_Stale(bytes32,uint64)",
+	}
 	for selector, known := range knownReverts {
 		signature, ok := signatures[known.Name]
 		if !ok {

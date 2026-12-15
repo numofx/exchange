@@ -73,6 +73,8 @@ var knownReverts = map[string]settlementRevert{
 	// pass later: balance-dependent. A series that is closed, unknown or misaddressed never will.
 	"0x01bb8f43": {Name: "FA_FillOutsideIndexBand", Class: revertBalanceDependent},
 	"0x1141796d": {Name: "BLF_DataTooOld", Class: revertBalanceDependent},
+	"0xe84437ac": {Name: "EIF_Stale", Class: revertBalanceDependent},
+	"0x7d449601": {Name: "CLF_DataTooOld", Class: revertBalanceDependent},
 	"0x3111bbbd": {Name: "FA_TradingClosed", Class: revertPermanentForPair},
 	"0x098de4a3": {Name: "FA_UnknownFuture", Class: revertPermanentForPair},
 	"0xa6ac8918": {Name: "FA_InvalidSubId", Class: revertPermanentForPair},

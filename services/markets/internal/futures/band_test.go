@@ -93,6 +93,7 @@ type chain struct {
 	listed, settled       bool
 	lastTrade             int64
 	dated, paused, stale  bool
+	staleData             string // the stale revert's data; errDataTooOld when empty
 	calls                 atomic.Int64
 	future, feed, tm, mgr string
 }
@@ -133,7 +134,7 @@ func (c *chain) serve(t *testing.T) *httptest.Server {
 		case to == c.feed && sel == sigGetSpot:
 			if c.stale {
 				_ = json.NewEncoder(rw).Encode(map[string]any{"jsonrpc": "2.0", "id": 1,
-					"error": map[string]any{"code": 3, "message": "execution reverted", "data": errDataTooOld}})
+					"error": map[string]any{"code": 3, "message": "execution reverted", "data": c.staleRevert()}})
 				return
 			}
 			reply(w(c.spot) + w(one18))
@@ -180,14 +181,30 @@ func TestReaderReadsTheBandAsTheChainComputesIt(t *testing.T) {
 	}
 }
 
+func (c *chain) staleRevert() string {
+	if c.staleData != "" {
+		return c.staleData
+	}
+	return errDataTooOld
+}
+
+// Every index feed's "too old" revert is ErrIndexStale, not a read failure. EIF_Stale carries its feed id and
+// last observation; this is the one EurcIndexFeed returned on 2026-12-15, when /markets called it "unreadable".
 func TestAStaleIndexIsErrIndexStale(t *testing.T) {
-	c := newChain()
-	c.stale = true
-	srv := c.serve(t)
-	defer srv.Close()
-	_, err := NewReader(srv.URL, c.future, 1798675200, time.Minute, time.Minute).Band(context.Background())
-	if !errors.Is(err, ErrIndexStale) {
-		t.Fatalf("expected ErrIndexStale, got %v", err)
+	for name, data := range map[string]string{
+		"BLF_DataTooOld": errDataTooOld,
+		"EIF_Stale": errEIFStale + "00030f2b89e4498002a62638cc61ae91a9690c33830601fc64bc131a07f0c5cb" +
+			"000000000000000000000000000000000000000000000000000000006b206e6a",
+		"CLF_DataTooOld": errCLFDataTooOld,
+	} {
+		c := newChain()
+		c.stale, c.staleData = true, data
+		srv := c.serve(t)
+		_, err := NewReader(srv.URL, c.future, 1798675200, time.Minute, time.Minute).Band(context.Background())
+		srv.Close()
+		if !errors.Is(err, ErrIndexStale) {
+			t.Errorf("%s: expected ErrIndexStale, got %v", name, err)
+		}
 	}
 }
 
@@ -231,6 +248,7 @@ func TestSelectorsMatchTheirSignatures(t *testing.T) {
 		"futureContracts(uint256)": sigFutureContracts, "contractSize()": sigContractSize,
 		"isDatedFutureAsset(address)": sigIsDatedFutureAsset, "totalPositionCap(address)": sigTotalPositionCap,
 		"adjustmentsPaused()": sigAdjustmentsPaused, "BLF_DataTooOld()": errDataTooOld,
+		"EIF_Stale(bytes32,uint64)": errEIFStale, "CLF_DataTooOld()": errCLFDataTooOld,
 		"getPendingVM(uint256,uint256)": sigGetPendingVM, "getMargin(uint256,bool)": sigGetMargin,
 	} {
 		out, err := exec.Command("cast", "sig", sig).Output()
