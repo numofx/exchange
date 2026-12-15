@@ -5,6 +5,22 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-15 19:36–19:39 UTC: hedge experiment, #60's cNGN half spread 103 → 303 (book-cngn rev 9, ECS)
+
+- **Done.** `MM_BOOK_HALF_SPREAD_TICKS` "103" → "303" in `infra/aws/market-maker-book-cngn.tf`, nothing else (plan:
+  one env value, task definition 8 → 9, same image). Applied with `with-matcher-mute.sh`; the old task
+  `64dff0d2…` read STOPPED (`wait-for-rollout.sh`) before the read-back; `4608db63…` (rev 9) started 19:38:25.
+- **Why.** The hedge experiment: at an equal price the spline fills before a resting order
+  (`OnchainBookTaker.sol:558`), so a hedger's ask at #60's old best ask only fills an Earn lock first if #60 moves
+  out. 200 ticks (~30 bp) keeps #60's ask inside the Earn lock's 0.5% bound for a lock that spills past the hedger.
+  Rehearsed in `test/fork/HedgerExperimentFork.t.sol`; without the widening the lock fills from #60.
+- **Read back (chain).** Before, block 70,864,955: half spread 103, mid 66,031 ticks, best ask 0.00066229 (the
+  hedger's price H). After: `splines(2,60)` half spread 303, active, mid 66,034; best ask 0.00066432, 203 ticks over H.
+- **Side effect while it lasts.** cNGN's spread is ~30 bp wider on both sides for every user, and a held stop
+  fills ~30 bp worse.
+- **Undo.** "303" → "103" in the same file, plan, apply with the mute, wait for STOPPED, read back half spread 103.
+  Owed at the end of the experiment, the same day.
+
 ## 2026-12-15 ~13:02–13:06 UTC: /integrations serves the BaiBai PropVault as cNGN_USDC (markets 94ed3b9f, ECS)
 
 - **Why.** `/integrations/tickers` returned `[]`, and orderbook and trades knew no spot ticker. The endpoints served only
