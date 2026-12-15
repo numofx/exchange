@@ -5,6 +5,19 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-14 22:32 – 2026-12-15 ~22:02 UTC: EURC index stale ~23.5 h, keeper relayer out of gas; owner topped it up
+
+- **Found:** swap.numofx.com Earn showed "No open EUR futures". `/markets` had EURC-31DEC26 listed and open but
+  `band_status: "unreadable"` and no `index_price`, so the app dropped it. EurcIndexFeed `0x5658…24D9` `getSpot()`
+  reverted `EIF_Stale(feedId, observedAt = 2026-12-14 22:32:10 UTC)`. The 31DEC26 keeper's relayer
+  `0x35eeBd8E94F9c4a6b13EBa9fD676f7d0fDa8bDD5` held 0.0000019 ETH: it could not post reports. No fill could settle
+  on EURC-31DEC26 for the whole window. Nothing alerted (pager removed 2026-11-17).
+- **Changed:** owner sent ETH to `0x35ee…bDD5` (read back 0.02999987 ETH). Nothing on the box changed.
+- **Read back:** `getSpot()` 1.076618; `/markets` `band_status: ok`, `index_price` 1.0766 at 22:03 UTC; relayer
+  nonce 35343 → 35348 by 22:04:40, still posting.
+- **Open:** at ~0.003 ETH/day 0.03 lasts ~10 days, short of the 31DEC26 fixing (last 30 min before expiry): top up
+  again by ~12-22. markets reads `EIF_Stale` as "unreadable", not "index_stale" (it matches only `BLF_DataTooOld`).
+
 ## 2026-12-15 ~21:47–21:50 UTC: hedge experiment ended, #60's cNGN half spread 303 → 103 (book-cngn rev 10, ECS)
 
 - **Done.** `MM_BOOK_HALF_SPREAD_TICKS` "303" → "103" in `infra/aws/market-maker-book-cngn.tf` (plan: that value only,
