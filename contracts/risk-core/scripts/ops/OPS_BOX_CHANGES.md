@@ -5,6 +5,27 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-15 ~13:02–13:06 UTC: /integrations serves the BaiBai PropVault as cNGN_USDC (markets 94ed3b9f, ECS)
+
+- **Why.** `/integrations/tickers` returned `[]`, and orderbook and trades knew no spot ticker. The endpoints served only
+  off-chain spot markets, delisted 2026-11-19. Spot now trades against the PropVault `0x22a8…c47E`.
+- **What.** With `PROPAMM_*` on the markets task:
+  - The book comes from `quoteBatch` at 10–10,000 USDC a side (2 eth_calls per refresh, cached 30 s).
+  - Trades come from the vault's `Swap` events. They are indexed from its deploy block, 64,968,685, then polled every 15 s.
+  - The ticker comes from both.
+- **Image** `markets:94ed3b9fb4ba` (code bfe6e4b8). Plan: markets, matcher and migrate task definitions, with the image
+  and the four PROPAMM lines the only changes. Applied through `with-matcher-mute.sh`. Task definitions: markets :87,
+  matcher :84. Only new tasks were running when read back. Migrate was re-imaged, not run (no migration).
+- **Read back:**
+  - `propamm_index_synced` 47 s after start: head 70,747,056, 50 trades.
+  - Tickers: bid 0.000663258008, ask 0.000665571803, last 0.000666921432, 24 h 93,162.28 cNGN / 62.13 USDC.
+  - Orderbook: 4 bids, 6 asks. USDC (2,358) and cNGN (about $5.1k) inventory cap the larger rungs.
+  - Trades: newest first, paged.
+  - Unchanged: an unknown ticker 400, `/book-depth` 200, `POST /orders` 410.
+- **RPC:** a one-off burst of ~600 calls for the backfill, then ~8 more a minute for markets.
+- **Docs:** api-docs a575d2b / f911264 (Spot: Market data).
+- **Rollback:** markets `ecf3daf72147` with `propamm_vault_address = ""`, in one apply through the mute.
+
 ## 2026-12-13 ~19:48–19:52 UTC: RPC use cut and counted: matcher indexes only v3; both book makers log rpc_calls (ECS)
 
 - **Why:** after the quota incident below, about 80% of the shared plan's use came from processes that did not count

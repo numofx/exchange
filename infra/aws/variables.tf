@@ -110,7 +110,9 @@ variable "image_markets" {
   # adds columns with defaults; index/mark and keep_armed stops are then read as book stops that close when flat).
   # 2026-12-13: main ecf3daf7 (OFFCHAIN_ORDERS_CLOSED: POST /orders answers 410; set true on the markets task in
   # ecs.tf). Rollback is e6685d724fe7 with the env line removed; no migration.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:ecf3daf72147"
+  # 2026-12-15: main 94ed3b9f (bfe6e4b8: /integrations serves the BaiBai PropVault as cNGN_USDC, PROPAMM_* on the
+  # markets task). Rollback is ecf3daf72147 with propamm_vault_address = ""; no migration.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:94ed3b9fb4ba"
 }
 
 variable "image_execution" {
