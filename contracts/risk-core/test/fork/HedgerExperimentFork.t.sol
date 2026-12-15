@@ -15,13 +15,13 @@ import {FifoBookLib} from "../../src/periphery/FifoBookLib.sol";
 /**
  * The hedge experiment's plan, rehearsed on Base at a pinned block (2026-12-15), nothing sent:
  *   1. #60's half spread widened 103 -> 303 ticks (as the book maker would send it after the env change);
- *   2. a hedger account (bounded allowances, $400) rests a PostOnly sell of 1,000 lots at #60's best ask before the
- *      widening (H), expiring in 2 h;
+ *   2. a hedger account (bounded allowances, $400) rests a PostOnly sell of 150 lots at #60's best ask before the
+ *      widening (H), expiring in 1 h;
  *   3. a 75-lot lock (a $50 Earn lock at 1x) fills from the hedger alone, at H; the fill reconciles three ways;
  *   4. a lock bigger than what is left spills into #60 in the same transaction, inside the Earn card's 0.5% bound;
  *   5. the abort case: #60 repriced down to H wins the tie, and the hedger fills nothing.
- * The order's 2 h expiry is checked as stored; an expired order being skipped is OnchainBookFifo.t.sol's
- * testAnExpiredOrderIsSkippedAndRemoved (a fork warped 2 h has a stale index, and the book rightly stops quoting).
+ * The order's 1 h expiry is checked as stored; an expired order being skipped is OnchainBookFifo.t.sol's
+ * testAnExpiredOrderIsSkippedAndRemoved (a fork warped 1 h has a stale index, and the book rightly stops quoting).
  * The lock is a FillOrKill placeOrder from the taker's own account: the same _placeOrder -> _take path the
  * BookCustodian's act reaches (OnchainBookTaker.sol:197).
  */
@@ -42,6 +42,8 @@ contract HedgerExperimentFork is Test {
   uint constant LOT = 1e15;
   uint constant BOUND_BPS = 50; // swap-app lib/futures-lock.ts PRICE_BOUND_BPS
   uint32 constant WIDE = 303;
+  uint constant ORDER_LOTS = 150;
+  uint constant ORDER_TTL = 1 hours;
 
   bytes32 constant ORDER_FILLED = keccak256("OrderFilled(uint256,uint256,uint256,uint256,uint256)");
   bytes32 constant FILL = keccak256("Fill(uint256,uint256,uint256,bool,uint256,uint256,uint256)");
@@ -62,12 +64,12 @@ contract HedgerExperimentFork is Test {
     hedgerAcc = SUBACCOUNTS.createAccount(hedger, IManager(ENGINE));
     _fund(hedger, hedgerAcc, 400e6);
     IAllowances.AssetAllowance[] memory a = new IAllowances.AssetAllowance[](2);
-    a[0] = IAllowances.AssetAllowance(FUTURE, 0, 1_000 * LOT);
+    a[0] = IAllowances.AssetAllowance(FUTURE, 0, ORDER_LOTS * LOT);
     a[1] = IAllowances.AssetAllowance(IAsset(address(CASH)), 400e18, 400e18);
     vm.prank(hedger);
     SUBACCOUNTS.setAssetAllowances(hedgerAcc, address(BOOK), a);
     vm.prank(hedger);
-    (,, orderId) = BOOK.placeOrder(_po(hedgerAcc, false, 1_000, h, OnchainBook.OrderType.PostOnly, 2 hours), "");
+    (,, orderId) = BOOK.placeOrder(_po(hedgerAcc, false, ORDER_LOTS, h, OnchainBook.OrderType.PostOnly, ORDER_TTL), "");
 
     // the lock's account, as the custodian's would be: funded, the book allowed both ways
     takerAcc = SUBACCOUNTS.createAccount(taker, IManager(ENGINE));
@@ -179,7 +181,7 @@ contract HedgerExperimentFork is Test {
       (uint amount,) = abi.decode(logs[i].data, (uint, uint));
       fromEvents += amount;
     }
-    uint fromOrder = (1_000 - BOOK.order(MARKET, orderId).lots) * LOT;
+    uint fromOrder = (ORDER_LOTS - BOOK.order(MARKET, orderId).lots) * LOT;
     assertEq(fromEvents, fromOrder, "OrderFilled vs the order's lots");
     assertEq(-_pos(hedgerAcc), int(fromEvents), "OrderFilled vs the SubAccounts position");
   }
@@ -198,13 +200,13 @@ contract HedgerExperimentFork is Test {
     assertEq(_spline().halfSpreadTicks, WIDE);
     assertEq(_bestAsk(), h, "the hedger's ask is the book's best");
     FifoBookLib.Order memory o = BOOK.order(MARKET, orderId);
-    assertEq(o.lots, 1_000);
-    assertEq(o.expiry, block.timestamp + 2 hours);
+    assertEq(o.lots, ORDER_LOTS);
+    assertEq(o.expiry, block.timestamp + ORDER_TTL);
     // #60's ask, past the hedger's level, sits 200 ticks out: inside the lock's bound
-    (, uint avg1001,,) = BOOK.quote(_takeOrder(1_001));
-    uint splineAsk = avg1001 * 1_001 - h * 1_000;
-    // the average is floored to the wei, so the recovered price is within 1,001 wei
-    assertApproxEqAbs(splineAsk, h + 200 * TICK, 1_001, "#60's best ask moved 200 ticks out");
+    (, uint avgPast,,) = BOOK.quote(_takeOrder(ORDER_LOTS + 1));
+    uint splineAsk = avgPast * (ORDER_LOTS + 1) - h * ORDER_LOTS;
+    // the average is floored to the wei, so the recovered price is within ORDER_LOTS + 1 wei
+    assertApproxEqAbs(splineAsk, h + 200 * TICK, ORDER_LOTS + 1, "#60's best ask moved 200 ticks out");
     assertLt(splineAsk, h * (10_000 + BOUND_BPS) / 10_000, "inside the 0.5% bound");
   }
 
@@ -231,11 +233,11 @@ contract HedgerExperimentFork is Test {
   function testABiggerLockSpillsIntoTheSplineInsideTheBound() public {
     int makerBefore = _pos(MAKER);
     vm.recordLogs();
-    (uint filled, uint avg, uint limit) = _lock(1_100);
+    (uint filled, uint avg, uint limit) = _lock(ORDER_LOTS + 100);
     Vm.Log[] memory logs = vm.getRecordedLogs();
-    assertEq(filled, 1_100 * LOT);
+    assertEq(filled, (ORDER_LOTS + 100) * LOT);
     assertLe(avg, limit);
-    assertEq(_reconcile(logs), 1_000 * LOT, "the whole order");
+    assertEq(_reconcile(logs), ORDER_LOTS * LOT, "the whole order");
     assertEq(_pos(MAKER) - makerBefore, -int(100 * LOT), "the rest from #60");
     assertEq(_fillsFrom(logs, MAKER), 1);
   }

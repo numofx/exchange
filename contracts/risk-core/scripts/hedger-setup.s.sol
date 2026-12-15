@@ -49,9 +49,9 @@ contract HedgerSetup is Script, StdCheats {
     uint price = vm.envOr("HEDGER_PRICE", uint(0));
     if (price == 0 && rehearse) price = _bestAsk();
     require(price > 0, "HEDGER_PRICE (18 dp) is required");
-    uint lots = vm.envOr("HEDGER_LOTS", uint(1_000));
+    uint lots = vm.envOr("HEDGER_LOTS", uint(150));
     uint usdc = vm.envOr("HEDGER_USDC", uint(400e6));
-    uint ttl = vm.envOr("HEDGER_TTL", uint(2 hours));
+    uint ttl = vm.envOr("HEDGER_TTL", uint(1 hours));
     address hedger = msg.sender;
 
     require(price % TICK == 0, "price is off the tick");

@@ -7,16 +7,22 @@ Each check reads three independent counts of what the hedger's resting ask has s
   2. order:    (--lots - the order's lots left) x lot size, from book.order(market, id);
   3. position: minus the hedger's future balance in SubAccounts.
 
+The totals count every fill of the hedger's order, the lock's and any other user's; the report splits them.
+
+Cancel (exit 1, "CANCEL"): #60's mid has risen to within --cancel-gap ticks of the hedger's price, so the hedger
+is selling at about fair or below it. Cancel the order (book.cancelOrder) before anything else.
+
 Abort (exit 1) when:
   - the three counts disagree;
   - #60's spline is down, or narrower than --min-half-spread (the widening was undone);
   - #60's best ask behind the hedger's order is within --abort-gap ticks of the hedger's price (a tie goes to #60:
     OnchainBookTaker.sol:558);
   - the order is gone (filled in full, cancelled, expired or purged) while --lots were expected to rest;
-  - --taker is given and #60 filled that account (the lock went to #60, not the hedger).
+  - --lock-tx is given and that transaction reverted, filled nothing from the hedger, or filled any lots from #60
+    (checked on that transaction's own Fill events only).
 It warns, without aborting, when the gap is under --warn-gap ticks.
 
-  python3 hedger_watch.py --account 76 --order 7 --price 662440000000000 --from-block 70860000 [--taker N] [--once]
+  python3 hedger_watch.py --account 76 --order 7 --price 662290000000000 --from-block 70870000 [--lock-tx 0x..] [--once]
   python3 hedger_watch.py --self-test
 """
 
@@ -92,12 +98,30 @@ class Rpc:
     return self.call("eth_call", [{"to": to, "data": data}, "latest"])[2:]
 
 
-def read_spline(rpc: Rpc) -> tuple[int, bool]:
-  """#60's half spread (ticks) and whether it is active."""
+def read_spline(rpc: Rpc) -> tuple[int, int, bool]:
+  """#60's mid (ticks: self-priced, its offset is the mid), half spread (ticks), and whether it is active."""
   out = rpc.eth_call(BOOK, selector(SPLINES) + word(MARKET) + word(MAKER))
+  mid = signed(out[0:64])
   half = int(out[64:128], 16)
   active = int(out[640:704], 16) == 1
-  return half, active
+  return mid, half, active
+
+
+def mid_too_close(price: int, mid_ticks: int, cancel_gap: int) -> bool:
+  """The hedger's price is within cancel_gap ticks above #60's mid (or under it): it sells at about fair or worse."""
+  return price // TICK - mid_ticks <= cancel_gap
+
+
+def lock_fills(receipt: dict) -> dict[int, int]:
+  """Lots the lock transaction took from each maker account, from the book's Fill events in its own receipt."""
+  out: dict[int, int] = {}
+  fill = topic(FILL)
+  for x in receipt.get("logs", []):
+    if x["address"].lower() != BOOK.lower() or x["topics"][0] != fill or int(x["topics"][1], 16) != MARKET:
+      continue
+    maker = int(x["topics"][3], 16)
+    out[maker] = out.get(maker, 0) + int(x["data"][66:130], 16) // LOT
+  return out
 
 
 def decode_order(out: str) -> dict:
@@ -161,12 +185,12 @@ def reconcile(from_events: int, lots_expected: int, lots_left: int, position: in
 
 def check(args, rpc: Rpc) -> int:
   head = int(rpc.call("eth_blockNumber", []), 16)
-  half, active = read_spline(rpc)
+  mid, half, active = read_spline(rpc)
   order = read_order(rpc, args.order)
   position = read_position(rpc, args.account)
   mine = logs(rpc, ORDER_FILLED, ["0x" + word(MARKET), None, "0x" + word(args.account)], args.from_block, head)
   from_events = filled_from_events(mine)
-  aborts, warns = [], []
+  aborts, warns, cancels = [], [], []
 
   aborts += reconcile(from_events, args.lots, order["lots"], position)
   if not active:
@@ -191,22 +215,40 @@ def check(args, rpc: Rpc) -> int:
     elif gap < args.warn_gap:
       warns.append(f"#60's ask is {gap} ticks above the hedger's: under {args.warn_gap}")
 
-  if args.taker is not None:
-    to_maker = logs(rpc, FILL, ["0x" + word(MARKET), "0x" + word(args.taker), "0x" + word(MAKER)], args.from_block, head)
-    if to_maker:
-      aborts.append(f"#60 filled account {args.taker} {len(to_maker)} time(s): the lock did not go to the hedger")
+  if order["lots"] > 0 and mid_too_close(args.price, mid, args.cancel_gap):
+    cancels.append(f"#60's mid {mid} is {args.price // TICK - mid} ticks under the hedger's price: under {args.cancel_gap}")
+
+  lock_from_hedger = 0
+  if args.lock_tx:
+    receipt = rpc.call("eth_getTransactionReceipt", [args.lock_tx])
+    if receipt is None:
+      warns.append(f"lock {args.lock_tx} is not mined yet")
+    elif int(receipt["status"], 16) != 1:
+      aborts.append(f"lock {args.lock_tx} reverted")
+    else:
+      by_maker = lock_fills(receipt)
+      lock_from_hedger = by_maker.get(args.account, 0)
+      print(f"  lock {args.lock_tx}: {lock_from_hedger} lots from the hedger, {by_maker.get(MAKER, 0)} from #60, "
+            f"{sum(v for k, v in by_maker.items() if k not in (args.account, MAKER))} from others")
+      if by_maker.get(MAKER, 0):
+        aborts.append(f"#60 filled {by_maker[MAKER]} lots of the lock")
+      if lock_from_hedger == 0:
+        aborts.append("the lock filled nothing from the hedger")
 
   for x in mine:
     print(f"  fill block {int(x['blockNumber'], 16)} tx {x['transactionHash']} {int(x['data'][2:66], 16) / LOT:g} lots")
   print(
-    f"block {head}: sold {from_events / LOT:g} lots (order left {order['lots']}, position {position / LOT:g}); "
-    f"#60 half spread {half}{'' if active else ' DOWN'}; gap {gap if gap is not None else '-'} ticks"
+    f"block {head}: sold {from_events / LOT:g} lots ({lock_from_hedger} to the lock, "
+    f"{from_events // LOT - lock_from_hedger} to others; order left {order['lots']}, position {position / LOT:g}); "
+    f"#60 mid {mid}, half spread {half}{'' if active else ' DOWN'}; ask gap {gap if gap is not None else '-'} ticks"
   )
+  for c in cancels:
+    print("CANCEL " + c)
   for w in warns:
     print("WARN  " + w)
   for a in aborts:
     print("ABORT " + a)
-  return 1 if aborts else 0
+  return 1 if aborts or cancels else 0
 
 
 def self_test() -> int:
@@ -232,6 +274,16 @@ def self_test() -> int:
   # an order as the getter returns it
   out = "".join(word(v) for v in (76, 925, 66_244, 1_797_369_880, 0, 0, 0, 0))
   assert decode_order(out) == {"account": 76, "lots": 925, "tick": 66_244, "expiry": 1_797_369_880}
+  # the cancel alarm: H 66,229 ticks against #60's mid
+  assert not mid_too_close(66_229 * TICK, 66_034, 50), "195 ticks under H: fine"
+  assert mid_too_close(66_229 * TICK, 66_179, 50), "50 ticks under H: cancel"
+  assert mid_too_close(66_229 * TICK, 66_300, 50), "over H: cancel"
+  # a lock's own fills, by maker, from its receipt: 75 lots from 76, 10 from #60, another market ignored
+  def fill_log(market: int, taker: int, maker: int, lots: int) -> dict:
+    data = "0x" + word(1) + word(lots * LOT) + word(66_229 * TICK) + word(0)
+    return {"address": BOOK, "topics": [topic(FILL), "0x" + word(market), "0x" + word(taker), "0x" + word(maker)], "data": data}
+  receipt = {"logs": [fill_log(2, 77, 76, 75), fill_log(2, 77, 60, 10), fill_log(1, 77, 60, 5)]}
+  assert lock_fills(receipt) == {76: 75, 60: 10}, lock_fills(receipt)
   print("self-test ok")
   return 0
 
@@ -243,9 +295,10 @@ def main() -> int:
   p.add_argument("--account", type=int, required=True, help="the hedger's SubAccount")
   p.add_argument("--order", type=int, required=True, help="its resting order's id")
   p.add_argument("--price", type=int, required=True, help="its price, 18 dp")
-  p.add_argument("--lots", type=int, default=1000, help="the order's size when posted")
+  p.add_argument("--lots", type=int, default=150, help="the order's size when posted")
   p.add_argument("--from-block", type=int, required=True, help="the block the order was posted in")
-  p.add_argument("--taker", type=int, help="the Earn lock's account: abort if #60 fills it")
+  p.add_argument("--lock-tx", help="the Earn lock's transaction: its own Fill events are checked")
+  p.add_argument("--cancel-gap", type=int, default=50, help="say CANCEL when #60's mid is this close under the price")
   p.add_argument("--min-half-spread", type=int, default=303)
   p.add_argument("--abort-gap", type=int, default=50)
   p.add_argument("--warn-gap", type=int, default=150)
