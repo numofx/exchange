@@ -4,9 +4,10 @@
 # Its own wallet (0xbd8D…2D1A, /numo/exchange/mm_book_mxnb_private_key, created 2026-12-16, never printed), account
 # #77 (1,000 USDC), service and logs: two makers on one key collide on nonces.
 #
-# REFERENCE. Engine market 3's spot feed, the ChainlinkSpotFeed on Chainlink MXN / USD: the same index the keeper marks
-# from, so the divergence guard catches a bad forward, not a bad index. No independent MXNB price yet. 100 bps: the
-# forward sits about 15 bps under the index (3.5% carry, 15 days).
+# REFERENCE. A sidecar, mxn-rate (services/mxn-rate: Bitso's public usd_mxn book), at 127.0.0.1:8788. Not engine
+# market 3's feed: that is the index itself, and the maker's preflight refuses to compare the index with itself
+# (2026-12-16 09:16, the first dry run). Independent of Chainlink. A dead sidecar takes the spline down. 100 bps: the
+# forward sits about 15 bps under the index (3.5% carry, 15 days), and Bitso read 9 bps under the index on 2026-12-16.
 #
 # Units: tick 1e12 (0.000001 USDC; ~5 ticks a bp at 0.0502), lot 1e17 (0.1 contract, 100 MXNB, ~$5). The curve is
 # ~216 lots (~$1,080) a side: 8 lots x1.2, ten rungs 5 bps (25 ticks) apart, 10 bps (50 ticks) half spread.
@@ -19,6 +20,13 @@ variable "image_market_maker_book_mxnb" {
   type        = string
   # dd474374 (2026-12-13), as the cNGN maker.
   default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/market-maker:dd474374e892"
+}
+
+variable "image_mxn_rate" {
+  description = "The mxn-rate sidecar image (services/mxn-rate), by git SHA."
+  type        = string
+  # services/mxn-rate at 765d2833 (2026-12-16)
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/mxn-rate:765d2833b495"
 }
 
 variable "onchain_book_mxnb_maker_account_id" {
@@ -68,12 +76,14 @@ resource "aws_ecs_task_definition" "market_maker_book_mxnb" {
       essential   = true
       entryPoint  = ["/app/book-maker"]
       stopTimeout = 90
+      dependsOn   = [{ containerName = "mxn-rate", condition = "HEALTHY" }]
 
       environment = [
         { name = "MM_BOOK_ADDRESS", value = local.mm_book_mxnb_book },
         { name = "MM_BOOK_MARKET_ID", value = local.mm_book_mxnb_market_id },
         { name = "MM_BOOK_ACCOUNT_ID", value = var.onchain_book_mxnb_maker_account_id },
-        { name = "MM_BOOK_REFERENCE_MARKET_ID", value = "3" },
+        { name = "MM_BOOK_REFERENCE_URL", value = "http://127.0.0.1:8788/usd-per-mxn" },
+        { name = "MM_BOOK_REFERENCE_MAX_AGE_SECONDS", value = "300" },
         { name = "MM_BOOK_SELF_PRICED", value = "true" },
         # 8 lots x1.2, ten rungs, 5 bps (25 ticks) apart: 216 lots, ~$1,080 a side; 10 bps (50 ticks) half spread
         { name = "MM_BOOK_CURVE", value = "8@0,10@25,12@50,14@75,17@100,21@125,25@150,30@175,36@200,43@225" },
@@ -99,6 +109,25 @@ resource "aws_ecs_task_definition" "market_maker_book_mxnb" {
         { name = "MM_RPC_URL", valueFrom = local.secret_arns_book_mxnb.mm_book_cngn_rpc_url },
       ]
       logConfiguration = local.log_options["market-maker-book-mxnb"]
+    },
+    {
+      name      = "mxn-rate"
+      image     = var.image_mxn_rate
+      essential = true
+      environment = [
+        { name = "PORT", value = "8788" },
+        { name = "MAX_AGE_SECONDS", value = "300" },
+        # Bitso allows 60 public requests a minute per IP: 6
+        { name = "REFRESH_SECONDS", value = "10" },
+      ]
+      healthCheck = {
+        command     = ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+        interval    = 15
+        timeout     = 5
+        retries     = 3
+        startPeriod = 10
+      }
+      logConfiguration = local.log_options["mxn-rate"]
     },
   ])
 

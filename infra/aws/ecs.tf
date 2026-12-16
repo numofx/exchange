@@ -51,7 +51,7 @@ resource "aws_cloudwatch_log_group" "tasks" {
     var.image_market_maker_book == "" ? [] : ["market-maker-book"],
     var.image_market_maker_book_v2 == "" ? [] : ["market-maker-book-v2"],
     local.book_cngn_enabled ? ["market-maker-book-cngn", "cngn-rate"] : [],
-    local.book_mxnb_enabled ? ["market-maker-book-mxnb"] : [],
+    local.book_mxnb_enabled ? ["market-maker-book-mxnb", "mxn-rate"] : [],
     [for k in keys(local.mm_future_v2_enabled) : "market-maker-future-v2-${k}"],
     [for k in keys(local.mm_options_enabled) : "market-maker-${k}"],
   ))
