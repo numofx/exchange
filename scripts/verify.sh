@@ -105,6 +105,10 @@ step node . "cngn-rebalance test" pnpm --filter cngn-rebalance test
 step node . "cngn-rate check" pnpm --filter cngn-rate run check
 step node . "cngn-rate test" pnpm --filter cngn-rate test
 
+# ---- services-mxn-rate.yml -------------------------------------------------------------
+step node . "mxn-rate check" pnpm --filter mxn-rate run check
+step node . "mxn-rate test" pnpm --filter mxn-rate test
+
 # ---- services-perp-feeds.yml -----------------------------------------------------------
 # The anvil suites deploy the real feed contracts, FutureAssetV1 (the live 30NOV26 series) and FutureAssetV2 (the live v2 series), so they need forge and anvil, and
 # a fresh anvil on the port the tests read: started here, stopped however the tests end.

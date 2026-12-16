@@ -1,0 +1,35 @@
+# .github/workflows/services-mxn-rate.yml
+# The MXN reference sidecar (Bitso's usd_mxn book on /usd-per-mxn). No workspace deps to build first.
+name: services-mxn-rate
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/mxn-rate/**'
+      - 'pnpm-workspace.yaml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/services-mxn-rate.yml'
+  pull_request:
+    paths:
+      - 'services/mxn-rate/**'
+      - 'pnpm-workspace.yaml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/services-mxn-rate.yml'
+concurrency:
+  group: services-mxn-rate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter mxn-rate run check
+      - run: pnpm --filter mxn-rate test

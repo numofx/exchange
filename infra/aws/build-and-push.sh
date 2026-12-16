@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the service images (markets, execution, cngn-rate) and push them to ECR, tagged by git SHA.
+# Build the service images (markets, execution, cngn-rate, mxn-rate) and push them to ECR, tagged by git SHA.
 #
 # The tag is the commit and nothing else — no :latest, and the ECR repositories are
 # IMMUTABLE — so a running task definition always names an image that can be traced
@@ -54,19 +54,29 @@ docker build \
   -t "${REGISTRY}/${STACK}/cngn-rate:${GIT_SHA}" \
   "${ROOT}"
 
+# The MXNB book maker's reference-price sidecar (services/mxn-rate), from the root likewise.
+docker build \
+  --platform linux/amd64 \
+  --build-arg "GIT_SHA=${GIT_SHA}" \
+  -f "${ROOT}/services/mxn-rate/Dockerfile" \
+  -t "${REGISTRY}/${STACK}/mxn-rate:${GIT_SHA}" \
+  "${ROOT}"
+
 docker push "${REGISTRY}/${STACK}/markets:${GIT_SHA}"
 docker push "${REGISTRY}/${STACK}/execution:${GIT_SHA}"
 docker push "${REGISTRY}/${STACK}/cngn-rate:${GIT_SHA}"
+docker push "${REGISTRY}/${STACK}/mxn-rate:${GIT_SHA}"
 
 cat <<EOF
 
 pushed ${GIT_SHA}
 
-Set the image_markets / image_execution / image_cngn_rate defaults (variables.tf,
-market-maker-book-cngn.tf) to whichever changed:
+Set the image_markets / image_execution / image_cngn_rate / image_mxn_rate defaults (variables.tf,
+market-maker-book-cngn.tf, market-maker-book-mxnb.tf) to whichever changed:
   ${REGISTRY}/${STACK}/markets:${GIT_SHA}
   ${REGISTRY}/${STACK}/execution:${GIT_SHA}
   ${REGISTRY}/${STACK}/cngn-rate:${GIT_SHA}
+  ${REGISTRY}/${STACK}/mxn-rate:${GIT_SHA}
 then terraform plan (expect only the task definitions and services for the images that
 changed), apply, and commit variables.tf: the defaults ARE the deployed values, so a
 flag-less apply stays a no-op.

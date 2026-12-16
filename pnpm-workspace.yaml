@@ -4,5 +4,6 @@ packages:
   - 'services/rebalance'
   - 'services/perp-feeds'
   - 'services/cngn-rate'
+  - 'services/mxn-rate'
   - 'services/perp-keeper'
   - 'scripts/local-venue'
