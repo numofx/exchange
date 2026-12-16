@@ -8,6 +8,9 @@
   mxnb-book         MXNB_FUTURE_BOOK_VAULT_ACTIONS.json: createMarket on the v3 book, its params (disabled), the
                     self-priced TTL cap, the order params.
   mxnb-book-enable  setMarketParams(N, ..., enabled), built here from the book batch's own params action.
+  mxnb-maker        setMakerAllowed(MAKER_OWNER, true) on the book, built here: the v3 book quotes a spline only for an
+                    allowed owner, and the book maker's preflight refuses to start without it. MAKER_OWNER is the MXNB
+                    maker's wallet (SSM /numo/exchange/mm_book_mxnb_private_key, created 2026-12-16, never printed).
 
 Every file action is rebuilt here from MXNB_FUTURE.json and must match the file exactly (to, calldata, value), digest
 recomputed (keccak(to || keccak(data))). An action whose postcondition already holds is skipped; createMarket is
@@ -31,6 +34,8 @@ Book gates:
   custody    the vault owns the book; enable landed (cap above 0, on the TradeModule)
   next       createMarket will number the market N (nextMarketId N, or market N already on this series: resuming)
   unique     no other book market trades this future's series
+Maker gates: custody (the vault owns the book), owner (MAKER_OWNER is not the vault, the forward signer, or any
+other maker's wallet already allowed: one bot per key).
 Book-enable gates: custody (market N on this series, disabled or already enabled), index, makers (at least one
 registered on N).
 
@@ -64,7 +69,11 @@ word_address, word_uint, digest = v1p.word_address, v1p.word_uint, v1p.digest
 
 ROOT = v1p.ROOT
 NAME = "MXNB_FUTURE"
-SETUP, ENABLE, BOOK, BOOK_ENABLE = "mxnb-setup", "mxnb-enable", "mxnb-book", "mxnb-book-enable"
+SETUP, ENABLE, BOOK, BOOK_ENABLE, MAKER = "mxnb-setup", "mxnb-enable", "mxnb-book", "mxnb-book-enable", "mxnb-maker"
+BUILT = (BOOK_ENABLE, MAKER)
+# The MXNB book maker's owner (its key only in SSM). Two bots on one key collide on nonces: not #60's or the MM wallet's.
+MAKER_OWNER = "0xbd8D4Ed4a4D1ee35c0aCCE9F5F8b45ee0dc82D1A"
+OTHER_MAKERS = {"0x7b96": "#60 cNGN book maker", "0x3448": "MM wallet (EURC book maker)"}
 FILES = {SETUP: f"{NAME}_VAULT_ACTIONS.json", ENABLE: f"{NAME}_ENABLE_VAULT_ACTIONS.json",
          BOOK: f"{NAME}_BOOK_VAULT_ACTIONS.json"}
 MARKETS_BEFORE, MARKET_ID = 2, 3
@@ -94,10 +103,12 @@ SIGNATURES = {
   "setSelfPricedTtlCap": "setSelfPricedTtlCap(uint256,uint32)", "maxSelfPricedTtl": "maxSelfPricedTtl(uint256)",
   "setOrderParams": "setOrderParams(uint256,uint32,uint32)", "orderParams": "orderParams(uint256)",
   "nextMarketId": "nextMarketId()", "markets": "markets(uint256)", "makers": "makers(uint256)",
+  "setMakerAllowed": "setMakerAllowed(address,bool)", "makerAllowed": "makerAllowed(address)",
 }
 # cast sig, pinned: a renamed or retyped signature changes these and the self-test says so
 PINNED = {"createMarket": "0x54888f55", "setOraclesForMarket": "0x675b0ebb", "whitelistAsset": "0xbd798569",
-          "setFutureMarginRequirements": "0xe3124388", "bookCreateMarket": "0x021d75bd"}
+          "setFutureMarginRequirements": "0xe3124388", "bookCreateMarket": "0x021d75bd",
+          "setMakerAllowed": "0x4db8b77b", "makerAllowed": "0x4b3df9c5"}
 
 
 def selector(name: str) -> str:
@@ -143,6 +154,8 @@ def expected_actions(batch: str, d: dict) -> list[tuple[str, str]]:
             (d["book"], selector("setSelfPricedTtlCap") + n + word_uint(int(d["bookSelfPricedTtlCap"]))),
             (d["book"], selector("setOrderParams") + n + word_uint(int(d["bookMinLots"]))
              + word_uint(int(d["bookMaxOrders"])))]
+  if batch == MAKER:
+    return [(d["book"], selector("setMakerAllowed") + word_address(MAKER_OWNER) + word_uint(1))]
   return [(d["book"], market_params(d, True))]
 
 
@@ -174,6 +187,8 @@ def postconditions(chain: Chain, batch: str, d: dict, vault: str) -> list:
             lambda: on_series() and (w(d["book"], "orderParams", word_uint(n), index=0),
                                      w(d["book"], "orderParams", word_uint(n), index=1))
             == (int(d["bookMinLots"]), int(d["bookMaxOrders"]))]
+  if batch == MAKER:
+    return [lambda: w(d["book"], "makerAllowed", word_address(MAKER_OWNER)) == 1]
   return [lambda: book_market(chain, d, n)[12] == 1]
 
 
@@ -343,7 +358,22 @@ def gate_book_enable(chain: Chain, d: dict, vault: str) -> list[Gate]:
           Gate("makers", count > 0, f"{count} maker(s) registered on market {n}")]
 
 
-GATES = {SETUP: gate_setup, ENABLE: gate_enable, BOOK: gate_book, BOOK_ENABLE: gate_book_enable}
+def maker_owner_verdict(owner: str, vault: str, forward_signer: str) -> Gate:
+  o = owner.lower()
+  problems = (["is the vault"] if o == vault.lower() else []) + \
+             (["is the forward signer"] if o == forward_signer.lower() else []) + \
+             [f"is {who}'s wallet" for prefix, who in OTHER_MAKERS.items() if o.startswith(prefix.lower())]
+  return Gate("owner", not problems, f"maker owner {owner} " + ("; ".join(problems) if problems else
+              "is its own wallet: not the vault, the forward signer, or another maker's"))
+
+
+def gate_maker(chain: Chain, d: dict, vault: str) -> list[Gate]:
+  owner_ok = "0x" + chain.call(d["book"], selector("owner"))[24:64] == vault.lower()
+  return [Gate("custody", owner_ok, "the vault owns the book" if owner_ok else "the vault does not own the book"),
+          maker_owner_verdict(MAKER_OWNER, vault, d["forwardSigner"])]
+
+
+GATES = {MAKER: gate_maker, SETUP: gate_setup, ENABLE: gate_enable, BOOK: gate_book, BOOK_ENABLE: gate_book_enable}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -372,6 +402,12 @@ def self_test() -> int:
   assert not marks_verdict(600, 6 * 10**16, 5 * 10**16, 3 * 10**16).ok
   assert not marks_verdict(60, 5 * 10**16, 5 * 10**16, 3 * 10**16, keeper_marked=False).ok, "the listing mark is not the keeper"
   assert oi_cap_gate(UNCAPPED).ok and oi_cap_gate(4 * ONE).ok
+  v, fs = "0x1dcA42ab54Bd3862853A821F84B29BF65245F435", "0xd65FBC1D6ee445DF9A1393a93356C1c4CaC43650"
+  assert maker_owner_verdict(MAKER_OWNER, v, fs).ok
+  assert not maker_owner_verdict(v, v, fs).ok and not maker_owner_verdict(fs, v, fs).ok
+  assert not maker_owner_verdict("0x7b96" + "0" * 36, v, fs).ok, "#60's key quotes cNGN: one bot per key"
+  assert expected_actions(MAKER, {"book": "0x" + "22" * 20, "manager": "0x" + "33" * 20, "bookMarketId": 3})[0][1] == \
+    "0x4db8b77b" + word_address(MAKER_OWNER) + word_uint(1)
   assert not oi_cap_gate(0).ok and not oi_cap_gate(3 * ONE).ok
   # the batches match the deploy script's own encoding, when an artifact exists to compare
   for batch, file in FILES.items():
@@ -387,10 +423,11 @@ def self_test() -> int:
 # ---------------------------------------------------------------------------------------------
 
 def run_batch(args, d: dict, chain: Chain, rpc_url: str, vault: str) -> int:
-  if args.batch == BOOK_ENABLE:
-    to, data = expected_actions(BOOK_ENABLE, d)[0]
-    actions = [{"description": f"book.setMarketParams({d['bookMarketId']}, ..., true) [opens MXNB-31DEC26 on the book]",
-                "to": to, "value": "0", "data": data, "digest": digest(to, data)}]
+  if args.batch in BUILT:
+    to, data = expected_actions(args.batch, d)[0]
+    what = (f"book.setMarketParams({d['bookMarketId']}, ..., true) [opens MXNB-31DEC26 on the book]"
+            if args.batch == BOOK_ENABLE else f"book.setMakerAllowed({MAKER_OWNER}, true) [the MXNB maker's wallet]")
+    actions = [{"description": what, "to": to, "value": "0", "data": data, "digest": digest(to, data)}]
   else:
     actions = json.loads((args.dir / FILES[args.batch]).read_text())
     verify_actions(args.batch, d, actions)
@@ -429,7 +466,7 @@ def run_batch(args, d: dict, chain: Chain, rpc_url: str, vault: str) -> int:
 
 def main() -> int:
   ap = argparse.ArgumentParser(description="Propose MXNB-31DEC26's vault batches")
-  ap.add_argument("batch", nargs="?", choices=(*FILES, BOOK_ENABLE))
+  ap.add_argument("batch", nargs="?", choices=(*FILES, *BUILT))
   ap.add_argument("--propose", action="store_true", help="create MPCVault signing requests, one at a time")
   ap.add_argument("--self-test", action="store_true")
   ap.add_argument("--dir", type=Path, default=ROOT / "deployments" / "8453")
@@ -437,7 +474,7 @@ def main() -> int:
   if args.self_test:
     return self_test()
   if not args.batch:
-    ap.error("name a batch: " + ", ".join((*FILES, BOOK_ENABLE)))
+    ap.error("name a batch: " + ", ".join((*FILES, *BUILT)))
 
   load_env_file(Path.home() / ".numo-mark-keeper.env")
   load_env_file(Path("/etc/numo/perp-pager.env"))
