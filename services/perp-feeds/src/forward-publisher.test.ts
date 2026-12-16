@@ -6,6 +6,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import type { ContractChain } from './chain.js';
 import { loadForwardConfig } from './forward-config.js';
+import { fetchBook } from './book.js';
 import { ForwardPublisher } from './forward-publisher.js';
 import { invert, ONE } from './forward-targets.js';
 
@@ -154,6 +155,32 @@ describe('forward publisher', () => {
     } finally {
       console.log = original;
     }
+    assert.ok(logs.some((line) => line.includes('(carry')), `marked to carry: ${logs.join(' | ')}`);
+  });
+
+  it('marks to carry when markets-service serves the self-priced quote (a /book-depth body) as the book', async () => {
+    // A ladder 2% off the index each side, deep enough to set the mark if it were ever read as resting orders.
+    const depth = {
+      bids: [{ contracts: '1000', filled: '1000', avg_price: '0.98' }],
+      asks: [{ contracts: '1000', filled: '1000', avg_price: '1.02' }],
+      read_at: 0,
+      resting: { bids: [], asks: [] },
+    };
+    const fake = fakeChain(base());
+    const readBook = (nowSec: number) =>
+      fetchBook('https://api.example', FUTURE, EXPIRY, nowSec, async () => new Response(JSON.stringify(depth), { status: 200 }));
+    const publisher = new ForwardPublisher(config, fake.chain, async () => {}, readBook);
+    const logs: string[] = [];
+    const warns: string[] = [];
+    const [log, warn] = [console.log, console.warn];
+    console.log = (line: string) => void logs.push(line);
+    console.warn = (line: string) => void warns.push(line);
+    try {
+      assert.equal(await publisher.tick(), 'published');
+    } finally {
+      [console.log, console.warn] = [log, warn];
+    }
+    assert.ok(warns.some((line) => line.includes('book-depth')), `refused the depth body: ${warns.join(' | ')}`);
     assert.ok(logs.some((line) => line.includes('(carry')), `marked to carry: ${logs.join(' | ')}`);
   });
 
