@@ -531,8 +531,11 @@ def run_batch(args, d: dict, chain: Chain, rpc_url: str, vault: str) -> int:
             BOOK: lambda: [f"book.createMarket(future, {d['subId']}, engine, 0, tick, lot) [market {n}: {d['symbol']}]",
                    f"book.setMarketParams({n}, ..., false)", f"book.setSelfPricedTtlCap({n}, ...)",
                    f"book.setOrderParams({n}, ...)"]}[args.batch]()
+    built = expected_actions(args.batch, d)
+    if len(built) != len(what):  # the box's python has no zip(strict=)
+      raise SystemExit(f"{args.batch}: {len(built)} actions, {len(what)} descriptions")
     actions = [{"description": w_, "to": to, "value": "0", "data": data, "digest": digest(to, data)}
-               for w_, (to, data) in zip(what, expected_actions(args.batch, d), strict=True)]
+               for w_, (to, data) in zip(what, built)]
   else:
     actions = json.loads((args.dir / FILES[args.batch]).read_text())
     verify_actions(args.batch, d, actions)
