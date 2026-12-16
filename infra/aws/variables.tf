@@ -438,6 +438,19 @@ variable "future_series" {
     contract_size   = "1000000"
     amount_scale    = "1000000000000000" # 1,000 cNGN: 1e18 per 1,000,000 cNGN contract
     taker_fee_bps   = 15                 # C-c, as 30NOV26
+    }, {
+    # MXNB-31DEC26 (risk-core MXNB_FUTURE.json, deployed 2026-12-15): USDC per MXN, 1,000 MXNB a contract, index
+    # Chainlink MXN / USD. Expiry Thu 2026-12-31 16:00 UTC, last trade 15:30. Opened on OnchainBook v3 market 3
+    # 2026-12-16 09:49 UTC (mxnb-book-enable); its maker is #77 (market-maker-book-mxnb). Listed here so its keeper
+    # reads the book (it marked to carry on the 400) and the app shows it.
+    asset_address   = "0x48C99AE6Cb20AF12ea676C4eB32147AC2429926e"
+    expiry          = 1798732800
+    manager_address = "0x0705219a1594d5Fc5dC2573da4082cAf3e1B0950"
+    kind            = "linear"
+    base_asset      = "MXNB"
+    contract_size   = "1000"
+    amount_scale    = "1000000000000000" # 1 MXNB: 1e18 per 1,000 MXNB contract
+    taker_fee_bps   = 5                  # the book's own 5 bps (mxnb-book setMarketParams)
   }]
 
   validation {
