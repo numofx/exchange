@@ -5,6 +5,29 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-16 10:42–10:45 UTC: MXNB-31MAR27 listed on chain; its keeper installed, dry run (SSM, vault, systemd)
+
+Owner approved, 2026-12-16 (2.0% carry; the listing). Run-sheet `docs/mxnb-31mar27-listing-runsheet.md`, M3–M4.
+
+- **Ops worktree** `/home/ec2-user/exchange-mxnb-ops` moved to `4b081b4c`. The first propose at `633b0f94` crashed
+  building the action: the box's python has no `zip(strict=)`. Nothing was proposed; `4b081b4c` drops it, the only
+  use in `scripts/ops`.
+- **`mxnb-list --series 31mar27 --propose`.** Every gate passed: custody, schedule (105.2 days), series, forward,
+  index 0.050155, mark.
+  - MPCVault `ac519a9e-…`, digest `0x6b102dd1…aab84`, tx `0xd0e928d4…d1f6`.
+  - `setContract(1806508800, 1806507000, 0.049867207)` on the MXNB future `0x48C9…926e`.
+- **Read back:** `futureContracts(1806508800)` is listed and unsettled, expiry 1806508800, last trade 1806507000,
+  mark 0.049867 at 10:42:50. `seriesFixing` (1800, 120, 3600).
+- **Keeper** `numo-future-feeds-v3@mxnb-31mar27`, dry run.
+  - `/etc/numo/future-feeds-v3-mxnb-31mar27.env` is installed from the worktree; the hashes match. It is Dec's env
+    with subId 1806508800, CARRY 2.0%, relayer `forward_relayer_key_v3_eurc_backup`, and `DRY_RUN=true`.
+  - Drop-in `numo-future-feeds-v3@mxnb-31mar27.service.d/checkout.conf`: Dec's checkout `exchange-future-v3-mxnb`
+    (`2fe014b1`, built), the same code.
+  - The start line shows signer `0xd65F…3650` (KMS), relayer `0x0f79…2F39`, `#1806508800`, `DRY RUN`. Active,
+    0 restarts.
+  - Its first mark decision is due about an hour after the listing's mark.
+- **Not yet funded:** relayer `0x0f79…2F39` (0.0015 ETH) and the March maker `0xF8a1…b0f6` (0).
+
 ## 2026-12-16 ~09:55–09:57 UTC: MXNB-31DEC26 listed in markets-service (ECS)
 
 Owner approved, 2026-12-16.
