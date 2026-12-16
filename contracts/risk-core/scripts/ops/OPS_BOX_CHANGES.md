@@ -22,7 +22,7 @@ Owner approved, 2026-12-16.
   - `GET /markets` lists it (base MXNB, multiplier 1000, 5 bps), and `/book?symbol=MXNB-31DEC26` answers 200.
 - **Keeper:** its 09:25 mark was still "book returned 400" (to carry). From now `/book` answers, but with no levels,
   as EURC's does: these self-priced books do not appear there. The EURC keeper also marks to carry (09:04).
-- **Docs** (api-docs `c7a6f42`, pushed): "not yet trading" dropped; MXNB added to the OpenAPI examples' market lists.
+- **Docs** (api-docs `1ad8bbf`, pushed): "not yet trading" dropped; MXNB added to the OpenAPI examples' market lists.
 
 ## 2026-12-16 09:44–09:50 UTC: MXNB maker live; mxnb-book-enable landed: MXNB-31DEC26 open on the book (ECS, SSM)
 
