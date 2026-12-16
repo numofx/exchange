@@ -36,8 +36,8 @@ locals {
     # the size since and run on the ops box, so they are watched whatever their ECS count (the box canary too).
     [for k in sort(keys(var.mm_future_v2_subaccount_ids)) : var.desired_count_market_maker_future_v2[k] > 0 ? var.mm_future_v2_subaccount_ids[k] : ""],
     [var.onchain_book_cngn_maker_account_id, var.onchain_book_v2_maker_account_id],
-    # The MXNB book maker (#77) only while it runs.
-    [var.desired_count_market_maker_book_mxnb > 0 ? var.onchain_book_mxnb_maker_account_id : ""],
+    # The MXNB book maker (#77, 1,000 USDC) likewise, whatever its ECS count.
+    [var.onchain_book_mxnb_maker_account_id],
     [var.mm_options_subaccount_id],
   ))
 }
