@@ -36,6 +36,8 @@ locals {
     # the size since and run on the ops box, so they are watched whatever their ECS count (the box canary too).
     [for k in sort(keys(var.mm_future_v2_subaccount_ids)) : var.desired_count_market_maker_future_v2[k] > 0 ? var.mm_future_v2_subaccount_ids[k] : ""],
     [var.onchain_book_cngn_maker_account_id, var.onchain_book_v2_maker_account_id],
+    # The MXNB book maker (#77) only while it runs.
+    [var.desired_count_market_maker_book_mxnb > 0 ? var.onchain_book_mxnb_maker_account_id : ""],
     [var.mm_options_subaccount_id],
   ))
 }
@@ -49,6 +51,7 @@ resource "aws_cloudwatch_log_group" "tasks" {
     var.image_market_maker_book == "" ? [] : ["market-maker-book"],
     var.image_market_maker_book_v2 == "" ? [] : ["market-maker-book-v2"],
     local.book_cngn_enabled ? ["market-maker-book-cngn", "cngn-rate"] : [],
+    local.book_mxnb_enabled ? ["market-maker-book-mxnb"] : [],
     [for k in keys(local.mm_future_v2_enabled) : "market-maker-future-v2-${k}"],
     [for k in keys(local.mm_options_enabled) : "market-maker-${k}"],
   ))
@@ -83,7 +86,7 @@ resource "aws_iam_role_policy_attachment" "execution_managed" {
 data "aws_iam_policy_document" "read_secrets" {
   statement {
     actions   = local.use_ssm ? ["ssm:GetParameters"] : ["secretsmanager:GetSecretValue"]
-    resources = concat(values(local.secret_arns), values(local.secret_arns_book_v2), values(local.secret_arns_book_cngn))
+    resources = concat(values(local.secret_arns), values(local.secret_arns_book_v2), values(local.secret_arns_book_cngn), values(local.secret_arns_book_mxnb))
   }
   statement {
     actions   = ["kms:Decrypt"]

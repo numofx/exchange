@@ -139,6 +139,12 @@ locals {
     # and let its 60 s quotes lapse. Keyed, so a SecureString, put by hand 2026-11-21, never printed.
     mm_book_cngn_rpc_url = "${local.ssm_arn_prefix}/numo/exchange/mm_book_cngn_rpc_url"
   } : {}
+
+  # The MXNB book maker's own key (0xbd8D…2D1A), created 2026-12-16, never printed; the cNGN maker's SolidRPC URL.
+  secret_arns_book_mxnb = local.book_mxnb_enabled ? {
+    mm_book_mxnb_private_key = "${local.ssm_arn_prefix}/numo/exchange/mm_book_mxnb_private_key"
+    mm_book_cngn_rpc_url     = "${local.ssm_arn_prefix}/numo/exchange/mm_book_cngn_rpc_url"
+  } : {}
 }
 
 # ----------------------------------------------------------- executor signing key
