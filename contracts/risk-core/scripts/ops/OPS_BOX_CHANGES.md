@@ -5,6 +5,33 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-16 09:14–09:39 UTC: market-maker-book-mxnb on ECS: refused, stopped, given mxn-rate, dry run (ECS)
+
+Owner approved each apply, 2026-12-16.
+
+- **09:14, first apply** (`44001730`, plan 4 add / 2 change / 1 destroy). It created the service, task definition and
+  log group; let the execution role read `mm_book_mxnb_private_key`; and redeployed the execution service, whose only
+  change was `SETTLEMENT_CANARY_ACCOUNTS` going from `60,58` to `60,58,77`.
+- **Refused at preflight, every ~50 s:** "the reference feed is the index itself". `MM_BOOK_REFERENCE_MARKET_ID=3` is
+  the Chainlink index the keeper marks from, and the maker will not compare the index with itself. It was a dry run,
+  so nothing was sent.
+- **09:2x, stopped:** `desired_count_market_maker_book_mxnb = 0`. The canary now watches #77 whatever the count
+  (`6982e15e`), so stopping did not redeploy the execution service.
+- **The `mxn-rate` sidecar** (`services/mxn-rate`, `765d2833`) serves Bitso's public `usd_mxn` mid at
+  `127.0.0.1:8788/usd-per-mxn`. It refuses a crossed, one-sided or wide (>50 bps) book, and answers 503 after 300 s
+  without a good read.
+  - It has its own ECR repository, and the image `mxn-rate:765d2833b495` (digest `sha256:d4142878…`) was built on
+    the laptop for linux/amd64 and pushed.
+  - A local smoke run of that image answered 200 at 0.0502336.
+- **09:3x, second apply** (`771b7705`, plan 4 add / 1 change / 1 destroy, count still 0): the ECR repository and its
+  lifecycle policy, the `mxn-rate` log group, and the maker's task definition with the sidecar and
+  `MM_BOOK_REFERENCE_URL`.
+- **09:38, count 1, dry run** (plan: `desired_count` 0 → 1 only).
+  - Preflight passed: book v2 self-priced, market disabled, tick 1e12, lot 1e17, last trade 2026-12-31 15:30.
+  - It would set curves 1 and 2 and call `registerMaker` (dry run).
+  - It logs the spline every 5 s: mid **50,173 ticks (0.050173)**, half spread 50, position 0.
+- **Heartbeat** not configured.
+
 ## 2026-12-16 09:08–09:10 UTC: MXNB maker wallet set up, account #77 (laptop, chain)
 
 Owner approved, 2026-12-16.
