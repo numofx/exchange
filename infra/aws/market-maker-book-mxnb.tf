@@ -135,15 +135,16 @@ resource "aws_ecs_task_definition" "market_maker_book_mxnb" {
   lifecycle {
     precondition {
       condition = !contains(
-        [for b in [[var.onchain_book_cngn_maker_book, local.mm_book_cngn_market_id], [var.onchain_book_v2_maker_book, local.mm_book_v2_market_id]] :
-        "${lower(b[0])}/${b[1]}"],
+        [for b in [[var.onchain_book_cngn_maker_book, local.mm_book_cngn_market_id], [var.onchain_book_v2_maker_book, local.mm_book_v2_market_id],
+        [local.mm_book_mxnb_31mar27_book, local.mm_book_mxnb_31mar27_market_id]] : "${lower(b[0])}/${b[1]}"],
         "${lower(local.mm_book_mxnb_book)}/${local.mm_book_mxnb_market_id}"
       )
       error_message = "the MXNB maker would quote another maker's book and market."
     }
     precondition {
       condition = !contains(
-        [var.onchain_book_cngn_maker_account_id, var.onchain_book_v2_maker_account_id], var.onchain_book_mxnb_maker_account_id
+        [var.onchain_book_cngn_maker_account_id, var.onchain_book_v2_maker_account_id, var.onchain_book_mxnb_31mar27_maker_account_id],
+        var.onchain_book_mxnb_maker_account_id
       )
       error_message = "the MXNB maker's account is another book maker's: one account per maker."
     }

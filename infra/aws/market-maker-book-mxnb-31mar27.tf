@@ -1,0 +1,150 @@
+# The MXNB-31MAR27 OnchainBook maker: one SELF-PRICED spline on OnchainBook v3 market 4 (risk-core
+# propose_mxnb_future_batch.py --series 31mar27). Owner's decision 2026-12-16: split the MXNB maker's $1,000, $500 to
+# each series; so this curve is half of market-maker-book-mxnb.tf's, and that one is halved with it.
+#
+# Its own wallet (0xF8a1…b0f6, /numo/exchange/mm_book_mxnb_mar_private_key, created 2026-12-16, never printed), its own
+# account, service and logs: the bot quotes one market, and two makers on one key collide on nonces.
+#
+# The same images as the December maker, and its own mxn-rate sidecar (Bitso usd_mxn): 6 requests a minute each, 12 of
+# Bitso's 60 per IP through the NAT.
+#
+# DIVERGENCE 150 bps, not December's 100: at the 2.0% carry the March forward lists ~58 bps under the index (105 days),
+# and Bitso read 9 bps under the index on 2026-12-16; 100 would leave ~30 bps.
+#
+# It runs only with an account id set, desired_count_market_maker_book_mxnb_31mar27 = 1, and sends nothing until
+# market_maker_book_mxnb_31mar27_dry_run = false.
+
+variable "onchain_book_mxnb_31mar27_maker_account_id" {
+  description = "The MXNB-31MAR27 maker's account, held by 0xF8a1…b0f6 under MarginEngine v2. Empty creates nothing."
+  type        = string
+  default     = ""
+}
+
+variable "market_maker_book_mxnb_31mar27_dry_run" {
+  description = "true: reads, decides and logs, sends nothing. The first run is a dry run."
+  type        = bool
+  default     = true
+}
+
+variable "desired_count_market_maker_book_mxnb_31mar27" {
+  description = "Replicas for the MXNB-31MAR27 OnchainBook maker. One or zero."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.desired_count_market_maker_book_mxnb_31mar27 <= 1
+    error_message = "One OnchainBook maker per account."
+  }
+}
+
+locals {
+  book_mxnb_31mar27_enabled = var.image_market_maker_book_mxnb != "" && var.onchain_book_mxnb_31mar27_maker_account_id != ""
+  # OnchainBook v3; MXNB-31MAR27 is its market 4 (mxnb-book --series 31mar27).
+  mm_book_mxnb_31mar27_book      = "0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1"
+  mm_book_mxnb_31mar27_market_id = "4"
+}
+
+resource "aws_ecs_task_definition" "market_maker_book_mxnb_31mar27" {
+  count                    = local.book_mxnb_31mar27_enabled ? 1 : 0
+  family                   = "${var.name}-market-maker-book-mxnb-31mar27"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = 256
+  memory                   = 512
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.task.arn
+
+  container_definitions = jsonencode([
+    {
+      name        = "market-maker-book-mxnb-31mar27"
+      image       = var.image_market_maker_book_mxnb
+      essential   = true
+      entryPoint  = ["/app/book-maker"]
+      stopTimeout = 90
+      dependsOn   = [{ containerName = "mxn-rate", condition = "HEALTHY" }]
+
+      environment = [
+        { name = "MM_BOOK_ADDRESS", value = local.mm_book_mxnb_31mar27_book },
+        { name = "MM_BOOK_MARKET_ID", value = local.mm_book_mxnb_31mar27_market_id },
+        { name = "MM_BOOK_ACCOUNT_ID", value = var.onchain_book_mxnb_31mar27_maker_account_id },
+        { name = "MM_BOOK_REFERENCE_URL", value = "http://127.0.0.1:8788/usd-per-mxn" },
+        { name = "MM_BOOK_REFERENCE_MAX_AGE_SECONDS", value = "300" },
+        { name = "MM_BOOK_SELF_PRICED", value = "true" },
+        # Half of December's: 110 lots, ~$550 a side; rungs 5 bps (25 ticks) apart, 10 bps (50 ticks) half spread
+        { name = "MM_BOOK_CURVE", value = "4@0,5@25,6@50,7@75,9@100,11@125,13@150,15@175,18@200,22@225" },
+        { name = "MM_BOOK_HALF_SPREAD_TICKS", value = "50" },
+        # 20 contracts (~$1,000), IM ~$150 of the 500 USDC
+        { name = "MM_BOOK_MAX_POSITION_LOTS", value = "200" },
+        # 2 ticks a lot to 10 bps (50 ticks): full skew at 25 lots, ~$125, the same share of the cap as December
+        { name = "MM_BOOK_SKEW_TICKS_PER_LOT", value = "2" },
+        { name = "MM_BOOK_MAX_SKEW_TICKS", value = "50" },
+        { name = "MM_BOOK_TTL_SECONDS", value = "60" },
+        { name = "MM_BOOK_REFRESH_SECONDS", value = "50" },
+        { name = "MM_BOOK_REPRICE_TICKS", value = "5" }, # ~1 bp
+        { name = "MM_BOOK_CUTOFF_SECONDS", value = "3600" },
+        { name = "MM_BOOK_MAX_DIVERGENCE_BPS", value = "150" },
+        { name = "MM_BOOK_POLL_SECONDS", value = "5" },
+        { name = "MM_BOOK_DRY_RUN", value = tostring(var.market_maker_book_mxnb_31mar27_dry_run) },
+        { name = "MM_SIGNER_BACKEND", value = "local" },
+      ]
+      secrets = [
+        { name = "MM_OWNER_PRIVATE_KEY", valueFrom = local.secret_arns_book_mxnb_31mar27.mm_book_mxnb_mar_private_key },
+        { name = "MM_RPC_URL", valueFrom = local.secret_arns_book_mxnb_31mar27.mm_book_cngn_rpc_url },
+      ]
+      logConfiguration = local.log_options["market-maker-book-mxnb-31mar27"]
+    },
+    {
+      name      = "mxn-rate"
+      image     = var.image_mxn_rate
+      essential = true
+      environment = [
+        { name = "PORT", value = "8788" },
+        { name = "MAX_AGE_SECONDS", value = "300" },
+        { name = "REFRESH_SECONDS", value = "10" },
+      ]
+      healthCheck = {
+        command     = ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+        interval    = 15
+        timeout     = 5
+        retries     = 3
+        startPeriod = 10
+      }
+      logConfiguration = local.log_options["mxn-rate-31mar27"]
+    },
+  ])
+
+  lifecycle {
+    precondition {
+      condition = !contains(
+        [for b in [[var.onchain_book_cngn_maker_book, local.mm_book_cngn_market_id], [var.onchain_book_v2_maker_book, local.mm_book_v2_market_id],
+        [local.mm_book_mxnb_book, local.mm_book_mxnb_market_id]] : "${lower(b[0])}/${b[1]}"],
+        "${lower(local.mm_book_mxnb_31mar27_book)}/${local.mm_book_mxnb_31mar27_market_id}"
+      )
+      error_message = "the MXNB-31MAR27 maker would quote another maker's book and market."
+    }
+    precondition {
+      condition = !contains(
+        [var.onchain_book_cngn_maker_account_id, var.onchain_book_v2_maker_account_id, var.onchain_book_mxnb_maker_account_id],
+        var.onchain_book_mxnb_31mar27_maker_account_id
+      )
+      error_message = "the MXNB-31MAR27 maker's account is another book maker's: one account per maker."
+    }
+  }
+}
+
+resource "aws_ecs_service" "market_maker_book_mxnb_31mar27" {
+  count           = local.book_mxnb_31mar27_enabled ? 1 : 0
+  name            = "market-maker-book-mxnb-31mar27"
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.market_maker_book_mxnb_31mar27[0].arn
+  desired_count   = var.desired_count_market_maker_book_mxnb_31mar27
+  launch_type     = "FARGATE"
+
+  deployment_minimum_healthy_percent = 0
+  deployment_maximum_percent         = 100
+
+  network_configuration {
+    subnets          = aws_subnet.app[*].id
+    security_groups  = [aws_security_group.app.id]
+    assign_public_ip = false
+  }
+}

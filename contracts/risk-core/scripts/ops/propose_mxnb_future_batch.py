@@ -8,9 +8,16 @@
   mxnb-book         MXNB_FUTURE_BOOK_VAULT_ACTIONS.json: createMarket on the v3 book, its params (disabled), the
                     self-priced TTL cap, the order params.
   mxnb-book-enable  setMarketParams(N, ..., enabled), built here from the book batch's own params action.
-  mxnb-maker        setMakerAllowed(MAKER_OWNER, true) on the book, built here: the v3 book quotes a spline only for an
-                    allowed owner, and the book maker's preflight refuses to start without it. MAKER_OWNER is the MXNB
-                    maker's wallet (SSM /numo/exchange/mm_book_mxnb_private_key, created 2026-12-16, never printed).
+  mxnb-maker        setMakerAllowed(owner, true) on the book, built here: the v3 book quotes a spline only for an
+                    allowed owner, and the book maker's preflight refuses to start without it. The owner is the series'
+                    maker wallet (SERIES[...]["makerOwner"]; keys in SSM, never printed).
+  mxnb-list         --series 31mar27 (or later): setContract(expiry, expiry - fixingWindow, initial mark) on the same
+                    future, built here. The initial mark is the keeper's carry forward at the series' carry
+                    (discountForward), unless --initial-mark pins the dry run's.
+
+Series (--series, default 31dec26). 31dec26 is the deployed artifact's own: its setup, enable and book batches come
+from the deploy script's files. A later series shares the future, the engine market (3) and the book; only mxnb-list,
+mxnb-book (built here from the same encoding), mxnb-maker and mxnb-book-enable apply to it.
 
 Every file action is rebuilt here from MXNB_FUTURE.json and must match the file exactly (to, calldata, value), digest
 recomputed (keccak(to || keccak(data))). An action whose postcondition already holds is skipped; createMarket is
@@ -59,6 +66,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import propose_eurc_future_v3_batch as ev3  # noqa: E402  the listing gates and the keeper's carry forward
 import propose_margin_engine_v2_batch as v2p  # noqa: E402
 from propose_cngn_spot_batch import EXPECTED_VAULT, gates_after_mining, load_env_file, rpc  # noqa: E402
 from resolve_cngn_action6 import keccak  # noqa: E402
@@ -70,9 +78,20 @@ word_address, word_uint, digest = v1p.word_address, v1p.word_uint, v1p.digest
 ROOT = v1p.ROOT
 NAME = "MXNB_FUTURE"
 SETUP, ENABLE, BOOK, BOOK_ENABLE, MAKER = "mxnb-setup", "mxnb-enable", "mxnb-book", "mxnb-book-enable", "mxnb-maker"
-BUILT = (BOOK_ENABLE, MAKER)
+LIST = "mxnb-list"
+BUILT = (BOOK_ENABLE, MAKER, LIST)
 # The MXNB book maker's owner (its key only in SSM). Two bots on one key collide on nonces: not #60's or the MM wallet's.
 MAKER_OWNER = "0xbd8D4Ed4a4D1ee35c0aCCE9F5F8b45ee0dc82D1A"
+DEPLOYED_SERIES = "31dec26"
+# A further series on the same future: its own expiry (= subId), book market and maker wallet (one bot per key).
+# carry: the keeper's CARRY for it, and the listing mark's; decided per series.
+SERIES = {
+  DEPLOYED_SERIES: {"symbol": "MXNB-31DEC26", "makerOwner": MAKER_OWNER},
+  "31mar27": {"symbol": "MXNB-31MAR27", "expiry": 1806508800, "bookMarketId": 4,
+              # SSM /numo/exchange/mm_book_mxnb_mar_private_key, created 2026-12-16, never printed
+              "makerOwner": "0xF8a13997a32111b9004Ba9Ed3e34AB8dc32Bb0f6",
+              "carry": 20 * 10**15},
+}
 OTHER_MAKERS = {"0x7b96": "#60 cNGN book maker", "0x3448": "MM wallet (EURC book maker)"}
 FILES = {SETUP: f"{NAME}_VAULT_ACTIONS.json", ENABLE: f"{NAME}_ENABLE_VAULT_ACTIONS.json",
          BOOK: f"{NAME}_BOOK_VAULT_ACTIONS.json"}
@@ -104,11 +123,35 @@ SIGNATURES = {
   "setOrderParams": "setOrderParams(uint256,uint32,uint32)", "orderParams": "orderParams(uint256)",
   "nextMarketId": "nextMarketId()", "markets": "markets(uint256)", "makers": "makers(uint256)",
   "setMakerAllowed": "setMakerAllowed(address,bool)", "makerAllowed": "makerAllowed(address)",
+  "setContract": "setContract(uint64,uint64,uint256)", "fixingWindow": "fixingWindow()",
+  "maxSampleGap": "maxSampleGap()", "recoveryDelay": "recoveryDelay()", "maxExpiry": "maxExpiry()",
 }
 # cast sig, pinned: a renamed or retyped signature changes these and the self-test says so
 PINNED = {"createMarket": "0x54888f55", "setOraclesForMarket": "0x675b0ebb", "whitelistAsset": "0xbd798569",
           "setFutureMarginRequirements": "0xe3124388", "bookCreateMarket": "0x021d75bd",
-          "setMakerAllowed": "0x4db8b77b", "makerAllowed": "0x4b3df9c5"}
+          "setMakerAllowed": "0x4db8b77b", "makerAllowed": "0x4b3df9c5", "setContract": "0x5e3dba2b",
+          "fixingWindow": "0xf4360442", "maxSampleGap": "0xcef28777", "recoveryDelay": "0x3758ca7a",
+          "maxExpiry": "0x94be834d"}
+
+
+def for_series(d: dict, key: str) -> dict:
+  """The artifact as the named series sees it: a later series overrides expiry, subId, last trade, book market,
+  carry and maker; everything else (future, feeds, engine market, book, margin) is shared."""
+  if key not in SERIES:
+    raise SystemExit(f"unknown series {key}: one of {', '.join(SERIES)}")
+  s = SERIES[key]
+  if key == DEPLOYED_SERIES:
+    return {**d, "series": key, "symbol": s["symbol"], "makerOwner": s["makerOwner"]}
+  expiry = int(s["expiry"])
+  return {**d, "series": key, "symbol": s["symbol"], "makerOwner": s["makerOwner"], "expiry": expiry,
+          "subId": expiry, "lastTradeTime": expiry - int(d["fixingWindow"]), "bookMarketId": s["bookMarketId"],
+          "carry": s["carry"]}
+
+
+def other_makers(d: dict) -> dict:
+  """Wallets another bot already quotes from: the other venues' and every other MXNB series' maker."""
+  return {**OTHER_MAKERS, **{v["makerOwner"][:6]: f"{v['symbol']}'s maker" for k, v in SERIES.items()
+                             if v["makerOwner"].lower() != d["makerOwner"].lower()}}
 
 
 def selector(name: str) -> str:
@@ -155,7 +198,10 @@ def expected_actions(batch: str, d: dict) -> list[tuple[str, str]]:
             (d["book"], selector("setOrderParams") + n + word_uint(int(d["bookMinLots"]))
              + word_uint(int(d["bookMaxOrders"])))]
   if batch == MAKER:
-    return [(d["book"], selector("setMakerAllowed") + word_address(MAKER_OWNER) + word_uint(1))]
+    return [(d["book"], selector("setMakerAllowed") + word_address(d["makerOwner"]) + word_uint(1))]
+  if batch == LIST:
+    return [(d["future"], selector("setContract") + word_uint(int(d["expiry"])) + word_uint(int(d["lastTradeTime"]))
+             + word_uint(int(d["listMark"])))]
   return [(d["book"], market_params(d, True))]
 
 
@@ -188,7 +234,11 @@ def postconditions(chain: Chain, batch: str, d: dict, vault: str) -> list:
                                      w(d["book"], "orderParams", word_uint(n), index=1))
             == (int(d["bookMinLots"]), int(d["bookMaxOrders"]))]
   if batch == MAKER:
-    return [lambda: w(d["book"], "makerAllowed", word_address(MAKER_OWNER)) == 1]
+    return [lambda: w(d["book"], "makerAllowed", word_address(d["makerOwner"])) == 1]
+  if batch == LIST:
+    s = word_uint(int(d["subId"]))
+    return [lambda: (w(d["future"], "futureContracts", s, index=0), w(d["future"], "futureContracts", s, index=2),
+                     w(d["future"], "futureContracts", s, index=3)) == (1, int(d["expiry"]), int(d["lastTradeTime"]))]
   return [lambda: book_market(chain, d, n)[12] == 1]
 
 
@@ -345,7 +395,7 @@ def gate_book(chain: Chain, d: dict, vault: str) -> list[Gate]:
           Gate("next", nxt == n or resuming, f"nextMarketId {nxt}" + (f": createMarket makes {n}" if nxt == n else
                " (market already on this series: resuming)" if resuming else f", not {n}: redeploy the artifact")),
           Gate("unique", not others, f"also on book markets {others}" if others else "no other book market trades it"),
-          gate_index(chain, d)]
+          gate_index(chain, d), gate_parity(chain, d, opened=True)]
 
 
 def gate_book_enable(chain: Chain, d: dict, vault: str) -> list[Gate]:
@@ -358,11 +408,12 @@ def gate_book_enable(chain: Chain, d: dict, vault: str) -> list[Gate]:
           Gate("makers", count > 0, f"{count} maker(s) registered on market {n}")]
 
 
-def maker_owner_verdict(owner: str, vault: str, forward_signer: str) -> Gate:
+def maker_owner_verdict(owner: str, vault: str, forward_signer: str, others: dict | None = None) -> Gate:
   o = owner.lower()
   problems = (["is the vault"] if o == vault.lower() else []) + \
              (["is the forward signer"] if o == forward_signer.lower() else []) + \
-             [f"is {who}'s wallet" for prefix, who in OTHER_MAKERS.items() if o.startswith(prefix.lower())]
+             [f"is {who}'s wallet" for prefix, who in (OTHER_MAKERS if others is None else others).items()
+              if o.startswith(prefix.lower())]
   return Gate("owner", not problems, f"maker owner {owner} " + ("; ".join(problems) if problems else
               "is its own wallet: not the vault, the forward signer, or another maker's"))
 
@@ -370,10 +421,33 @@ def maker_owner_verdict(owner: str, vault: str, forward_signer: str) -> Gate:
 def gate_maker(chain: Chain, d: dict, vault: str) -> list[Gate]:
   owner_ok = "0x" + chain.call(d["book"], selector("owner"))[24:64] == vault.lower()
   return [Gate("custody", owner_ok, "the vault owns the book" if owner_ok else "the vault does not own the book"),
-          maker_owner_verdict(MAKER_OWNER, vault, d["forwardSigner"])]
+          maker_owner_verdict(d["makerOwner"], vault, d["forwardSigner"], other_makers(d))]
 
 
-GATES = {MAKER: gate_maker, SETUP: gate_setup, ENABLE: gate_enable, BOOK: gate_book, BOOK_ENABLE: gate_book_enable}
+def gate_list(chain: Chain, d: dict, vault: str) -> list[Gate]:
+  """A further series on the deployed future: the EURC v3 listing gates (eurc-31dec26-listing-runsheet.md L1)."""
+  f, s, now, expiry = d["future"], word_uint(int(d["subId"])), chain.head(), int(d["expiry"])
+  w = lambda name, *args, index=0: chain.word(f, selector(name) + "".join(args), index)  # noqa: E731
+  owned_ = "0x" + chain.call(f, selector("owner"))[24:64] == vault.lower()
+  on_engine = chain.word(d["manager"], selector("assetMap") + word_uint(MARKET_ID) + word_uint(FUTURE_TYPE)) == int(f, 16)
+  gates = [Gate("custody", owned_ and on_engine, ("the vault owns the future" if owned_ else "the vault does not own the future")
+                + ("; it is market 3's future" if on_engine else "; it is not market 3's future")),
+           ev3.schedule_verdict(w("futureContracts", s), expiry, now, w("fixingWindow"),
+                                (w("fixingWindow"), w("maxSampleGap"), w("recoveryDelay")),
+                                (int(d["fixingWindow"]), int(d["maxSampleGap"]), int(d["recoveryDelay"]))),
+           gate_series(chain, d),
+           ev3.forward_verdict(expiry, now, chain.word(d["forwardFeed"], selector("maxExpiry"))),
+           gate_index(chain, d)]
+  try:
+    index = chain.word(d["indexFeed"], selector("getSpot"))
+    gates.append(ev3.mark_verdict(int(d["listMark"]), index, w("markIndexBand", word_uint(expiry)),
+                                  ev3.discount_forward(index, int(d["carry"]), expiry - now)))
+  except Exception as exc:  # noqa: BLE001
+    gates.append(Gate("mark", False, f"index or band unreadable: {str(exc)[:80]}"))
+  return gates
+
+
+GATES = {LIST: gate_list, MAKER: gate_maker, SETUP: gate_setup, ENABLE: gate_enable, BOOK: gate_book, BOOK_ENABLE: gate_book_enable}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -406,8 +480,33 @@ def self_test() -> int:
   assert maker_owner_verdict(MAKER_OWNER, v, fs).ok
   assert not maker_owner_verdict(v, v, fs).ok and not maker_owner_verdict(fs, v, fs).ok
   assert not maker_owner_verdict("0x7b96" + "0" * 36, v, fs).ok, "#60's key quotes cNGN: one bot per key"
-  assert expected_actions(MAKER, {"book": "0x" + "22" * 20, "manager": "0x" + "33" * 20, "bookMarketId": 3})[0][1] == \
-    "0x4db8b77b" + word_address(MAKER_OWNER) + word_uint(1)
+  assert expected_actions(MAKER, {"book": "0x" + "22" * 20, "manager": "0x" + "33" * 20, "bookMarketId": 3,
+                                  "makerOwner": MAKER_OWNER})[0][1] == "0x4db8b77b" + word_address(MAKER_OWNER) + word_uint(1)
+  # a further series: its own expiry, book market and maker; the deployed one unchanged
+  base = {"fixingWindow": 1800, "expiry": 1798732800, "subId": 1798732800, "lastTradeTime": 1798731000,
+          "bookMarketId": 3, "carry": 35 * 10**15, "future": "0x" + "11" * 20, "book": "0x" + "22" * 20,
+          "manager": "0x" + "33" * 20, "bookTick": 10**12, "bookLot": 10**17, "bookTakerFee": 5 * 10**14,
+          "bookTakeMaxAge": 1, "bookMaxTtl": 3600, "bookMaxMakers": 10, "bookSelfPricedTtlCap": 60, "bookMinLots": 2,
+          "bookMaxOrders": 1000}
+  dec, mar = for_series(base, DEPLOYED_SERIES), for_series(base, "31mar27")
+  assert (dec["subId"], dec["bookMarketId"], dec["carry"], dec["makerOwner"]) == (1798732800, 3, 35 * 10**15, MAKER_OWNER)
+  assert (mar["subId"], mar["expiry"], mar["lastTradeTime"], mar["bookMarketId"]) == (1806508800, 1806508800, 1806507000, 4)
+  assert mar["makerOwner"].lower() != MAKER_OWNER.lower()
+  assert not maker_owner_verdict(MAKER_OWNER, v, fs, other_makers(mar)).ok, "#77's wallet quotes December"
+  assert not maker_owner_verdict(mar["makerOwner"], v, fs, other_makers(dec)).ok, "and March's quotes March"
+  assert maker_owner_verdict(mar["makerOwner"], v, fs, other_makers(mar)).ok
+  assert expected_actions(LIST, {**mar, "listMark": 495 * 10**14})[0] == (mar["future"], "0x5e3dba2b000000000000000000000000000000000000000000000000000000006bad2300000000000000000000000000000000000000000000000000000000006bad1bf800000000000000000000000000000000000000000000000000afdbfcdc61c000")
+  assert expected_actions(BOOK, mar)[0][1][10:74] == word_uint(0)[:24] + mar["future"][2:]
+  assert expected_actions(BOOK, mar)[0][1][74:138] == word_uint(1806508800), "March's book market is on March's subId"
+  assert expected_actions(BOOK_ENABLE, mar)[0][1][10:74] == word_uint(4)
+  for bad in ((LIST, DEPLOYED_SERIES, None), (SETUP, "31mar27", None), (ENABLE, "31mar27", None), (BOOK, "31mar27", 1)):
+    try:
+      check_series_args(*bad)
+      raise AssertionError(f"{bad} was accepted")
+    except SystemExit:
+      pass
+  check_series_args(LIST, "31mar27", 1)
+  check_series_args(BOOK, "31mar27", None)
   assert not oi_cap_gate(0).ok and not oi_cap_gate(3 * ONE).ok
   # the batches match the deploy script's own encoding, when an artifact exists to compare
   for batch, file in FILES.items():
@@ -423,11 +522,17 @@ def self_test() -> int:
 # ---------------------------------------------------------------------------------------------
 
 def run_batch(args, d: dict, chain: Chain, rpc_url: str, vault: str) -> int:
-  if args.batch in BUILT:
-    to, data = expected_actions(args.batch, d)[0]
-    what = (f"book.setMarketParams({d['bookMarketId']}, ..., true) [opens MXNB-31DEC26 on the book]"
-            if args.batch == BOOK_ENABLE else f"book.setMakerAllowed({MAKER_OWNER}, true) [the MXNB maker's wallet]")
-    actions = [{"description": what, "to": to, "value": "0", "data": data, "digest": digest(to, data)}]
+  if args.batch in BUILT or (args.batch == BOOK and d["series"] != DEPLOYED_SERIES):
+    n = d["bookMarketId"]
+    what = {BOOK_ENABLE: lambda: [f"book.setMarketParams({n}, ..., true) [opens {d['symbol']} on the book]"],
+            MAKER: lambda: [f"book.setMakerAllowed({d['makerOwner']}, true) [{d['symbol']}'s maker wallet]"],
+            LIST: lambda: [f"future.setContract({d['expiry']}, {d['lastTradeTime']}, {int(d['listMark']) / 1e18:.9f}) "
+                   f"[lists {d['symbol']}]"],
+            BOOK: lambda: [f"book.createMarket(future, {d['subId']}, engine, 0, tick, lot) [market {n}: {d['symbol']}]",
+                   f"book.setMarketParams({n}, ..., false)", f"book.setSelfPricedTtlCap({n}, ...)",
+                   f"book.setOrderParams({n}, ...)"]}[args.batch]()
+    actions = [{"description": w_, "to": to, "value": "0", "data": data, "digest": digest(to, data)}
+               for w_, (to, data) in zip(what, expected_actions(args.batch, d), strict=True)]
   else:
     actions = json.loads((args.dir / FILES[args.batch]).read_text())
     verify_actions(args.batch, d, actions)
@@ -465,11 +570,13 @@ def run_batch(args, d: dict, chain: Chain, rpc_url: str, vault: str) -> int:
 
 
 def main() -> int:
-  ap = argparse.ArgumentParser(description="Propose MXNB-31DEC26's vault batches")
+  ap = argparse.ArgumentParser(description="Propose the MXNB series' vault batches")
   ap.add_argument("batch", nargs="?", choices=(*FILES, *BUILT))
   ap.add_argument("--propose", action="store_true", help="create MPCVault signing requests, one at a time")
   ap.add_argument("--self-test", action="store_true")
   ap.add_argument("--dir", type=Path, default=ROOT / "deployments" / "8453")
+  ap.add_argument("--series", default=DEPLOYED_SERIES, choices=tuple(SERIES), help="which MXNB series (default the deployed one)")
+  ap.add_argument("--initial-mark", type=int, help="mxnb-list: the listing mark, 18 dp (default: the carry forward now)")
   args = ap.parse_args()
   if args.self_test:
     return self_test()
@@ -492,7 +599,22 @@ def main() -> int:
   d = json.loads(artifact.read_text())
   check_artifact(d, json.loads((args.dir / "MARGIN_ENGINE_V2.json").read_text()),
                  json.loads((args.dir / "ONCHAIN_BOOK_V3.json").read_text()))
-  return run_batch(args, d, Chain(rpc_url), rpc_url, vault)
+  check_series_args(args.batch, args.series, args.initial_mark)
+  d = for_series(d, args.series)
+  chain = Chain(rpc_url)
+  if args.batch == LIST:
+    d["listMark"] = args.initial_mark if args.initial_mark is not None else ev3.discount_forward(
+      chain.word(d["indexFeed"], selector("getSpot")), int(d["carry"]), int(d["expiry"]) - chain.head())
+  return run_batch(args, d, chain, rpc_url, vault)
+
+
+def check_series_args(batch: str, series: str, initial_mark: int | None) -> None:
+  if series == DEPLOYED_SERIES and batch == LIST:
+    raise SystemExit(f"{LIST} lists a further series: {DEPLOYED_SERIES} was listed at deploy. Pass --series")
+  if series != DEPLOYED_SERIES and batch in (SETUP, ENABLE):
+    raise SystemExit(f"{batch} sets up the future and engine market 3, once: done with {DEPLOYED_SERIES}")
+  if initial_mark is not None and batch != LIST:
+    raise SystemExit(f"--initial-mark is for {LIST}")
 
 
 if __name__ == "__main__":

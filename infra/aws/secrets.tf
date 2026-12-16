@@ -145,6 +145,12 @@ locals {
     mm_book_mxnb_private_key = "${local.ssm_arn_prefix}/numo/exchange/mm_book_mxnb_private_key"
     mm_book_cngn_rpc_url     = "${local.ssm_arn_prefix}/numo/exchange/mm_book_cngn_rpc_url"
   } : {}
+
+  # The MXNB-31MAR27 book maker's own key (0xF8a1…b0f6), created 2026-12-16, never printed; the same SolidRPC URL.
+  secret_arns_book_mxnb_31mar27 = local.book_mxnb_31mar27_enabled ? {
+    mm_book_mxnb_mar_private_key = "${local.ssm_arn_prefix}/numo/exchange/mm_book_mxnb_mar_private_key"
+    mm_book_cngn_rpc_url         = "${local.ssm_arn_prefix}/numo/exchange/mm_book_cngn_rpc_url"
+  } : {}
 }
 
 # ----------------------------------------------------------- executor signing key
