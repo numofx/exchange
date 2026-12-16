@@ -5,6 +5,27 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-16 09:44–09:50 UTC: MXNB maker live; mxnb-book-enable landed: MXNB-31DEC26 open on the book (ECS, SSM)
+
+Owner approved, 2026-12-16.
+
+- **Maker live** (`2b8e8c6f`; plan: `MM_BOOK_DRY_RUN` true → false only). The old dry-run task was STOPPED before
+  the live one was read.
+  - It set its curves and registered itself on market 3.
+  - It refreshes every ~55 s: `0xd1a77fcc…`, `0x650f5072…`, `0x91665a25…` first.
+  - Mid 50,173 ticks, half spread 50, position 0. The wallet had 0.03099 ETH after them.
+- **`mxnb-book-enable`**, transient unit `numo-mxnb-book-enable` in `exchange-mxnb-ops` at `2bc33eb0`.
+  - Gates passed: custody, index, and 1 maker registered.
+  - Action: `book.setMarketParams(3, ..., true)`, MPCVault `4d683e68-…`, digest `0xdf8ce978…4364`, tx
+    `0x4993419e…9ccd`.
+- **Read back:** market 3 is enabled. The book quotes 1 contract at avg **0.050239** to buy and **0.050129** to sell
+  (mid ~50,184 ticks at the time).
+- **Still to do:**
+  - add the maker wallet to `GAS_WATCH` and `check_signer_balance.py`;
+  - set up a heartbeat for the maker;
+  - list the series in markets-service (the keeper still marks to carry: book 400);
+  - docs: drop "not yet trading".
+
 ## 2026-12-16 09:14–09:39 UTC: market-maker-book-mxnb on ECS: refused, stopped, given mxn-rate, dry run (ECS)
 
 Owner approved each apply, 2026-12-16.
