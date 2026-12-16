@@ -39,7 +39,8 @@ variable "onchain_book_mxnb_maker_account_id" {
 variable "market_maker_book_mxnb_dry_run" {
   description = "true: reads, decides and logs, sends nothing. The first run is a dry run."
   type        = bool
-  default     = true
+  # Dry run 2026-12-16 09:38 UTC (preflight ok, mid 50,173); live after the owner's go-ahead the same morning.
+  default = false
 }
 
 variable "desired_count_market_maker_book_mxnb" {
