@@ -5,6 +5,68 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-16 09:08–09:10 UTC: MXNB maker wallet set up, account #77 (laptop, chain)
+
+Owner approved, 2026-12-16.
+
+- **Wallet** `0xbd8D…2D1A`. Its key was generated straight into SSM `/numo/exchange/mm_book_mxnb_private_key`
+  (SecureString, 2026-12-16 ~00:05) and never printed. It is its own key: not #60's, not the MM wallet's.
+- **Funded by the owner:** 1,000 USDC and 0.031 ETH. At about 0.0016 ETH a day of self-priced gas, that lasts about
+  18 days, past the 31 Dec expiry.
+- **Sent from the laptop, signed with that key read from SSM inside the script** (the box may not read maker keys:
+  `ops_box_mm_key_grant`). The script first checked that the key derives the wallet:
+
+  | Call | Tx | Block | Gas |
+  |---|---|---|---|
+  | `SubAccounts.createAccount(0xbd8D…, engineV2)` gave **#77** | `0xc58b1ed4…af09` | 71,109,179 | 98,491 |
+  | USDC `approve(cash v2 0xA74E…4272, 1,000e6)` | `0x690dfa77…c20a` | 71,109,189 | 55,437 |
+  | `cash.deposit(77, 1,000e6)` | `0xccae4f1c…5c04` | 71,109,193 | 288,104 |
+  | `setAssetAllowances(77, book v3 0x22B2…D3D1, [(future 0x48C9…926e, max, max), (cash, max, max)])` | `0x9215fe18…4b02` | 71,109,210 | 119,783 |
+
+- **Read back:** #77's manager is MarginEngine v2; its cash is 1,000.0; the book's allowances are max both ways on both
+  assets; the wallet holds 0 USDC and 0.030997 ETH.
+- **Still to do:** the ECS service `market-maker-book-mxnb` (dry run, then live), `mxnb-book-enable`, and adding the
+  wallet to `GAS_WATCH` and `check_signer_balance.py`.
+
+## 2026-12-16 08:54–09:02 UTC: mxnb-enable, mxnb-book, mxnb-maker landed; book market 3 created, closed (SSM)
+
+Owner approved, 2026-12-16.
+
+- **Worktree** `/home/ec2-user/exchange-mxnb-ops` moved to `2bc33eb0`, which adds the `mxnb-maker` batch. The v3 book
+  quotes only for an allowed owner, and the maker's preflight refuses to start without it.
+- **One transient unit,** `numo-mxnb-batches`, ran `run-with-ssm-mark.sh propose_mxnb_future_batch.py` for the three
+  batches in turn. Every gate passed; for `mxnb-enable`, marks were 29 min old at 0.050122 against an index of 0.050246.
+  The owner approved each action:
+
+  | Batch | Action | MPCVault | Tx |
+  |---|---|---|---|
+  | enable | `tradeModule.setDatedFutureAsset(future, true)` | `f199eb4d-…` | `0x5cf28e9f…74e3` |
+  | enable | `future.setTotalPositionCap(engineV2, uncapped)` | `87dbc388-…` | `0xf9a7c551…5ba0` |
+  | book | `createMarket(future, 1798732800, engineV2, 0, 1e12, 0.1e18)`, giving market 3 | `391559e8-…` | `0x91fd1ff7…643b` |
+  | book | `setMarketParams(3, 5 bps, 1, 3600, 10, false)` | `7c98e17e-…` | `0x8a818b3b…b936` |
+  | book | `setSelfPricedTtlCap(3, 60)` | `cbee1618-…` | `0x9f0c2bbf…2631` |
+  | book | `setOrderParams(3, 2, 1000)` | `129f1fc4-…` | `0x1be2dd48…a532` |
+  | maker | `setMakerAllowed(0xbd8D…2D1A, true)` | `8bc3fe4e-…` | `0x9cb34a2a…1463` |
+
+- **Read back:** book `nextMarketId` 4; market 3 is the MXNB future, tick 1e12, lot 0.1e18, 5 bps fee, **disabled**;
+  `makerAllowed(0xbd8D…)` is true; the engine's cap on the future is uncapped. Nothing trades yet: the market opens at
+  `mxnb-book-enable`, once the maker is quoting.
+
+## 2026-12-15 23:56 – 2026-12-16 00:23 UTC: MXNB-31DEC26 keeper installed, then live (systemd)
+
+Owner approved, 2026-12-15/16.
+
+- **Checkout** `/home/ec2-user/exchange-future-v3-mxnb` at `2fe014b1`. Drop-in
+  `/etc/systemd/system/numo-future-feeds-v3@mxnb-31dec26.service.d/checkout.conf` points the template unit at it.
+  The env file is `future-feeds-v3-mxnb-31dec26.env`, with `INDEX_SOURCE=chainlink`: no Data Streams poster and no
+  Streams credentials.
+- **Dry run from 23:56:14.** Start line: signer `0xd65F…3650` (KMS), relayer `0xEEa4…5321`.
+- **Live from 00:02:20** with `DRY_RUN=false` (repo `2bc33eb0`; the dry-run env is kept as `.bak-dryrun`; the box's
+  copy still has the older header comments).
+- **First mark** at 00:23:39, tx `0xabea3386…2032`: 0.050108 on an index of 0.050183, marked to carry because the
+  markets-service book returned 400 (no MXNB series yet). The old `numo-future-feeds-v2@eurc-30nov26` is confirmed
+  disabled and inactive.
+
 ## 2026-12-15 23:46–23:50 UTC: MXNB-31DEC26 setup batch landed: engine market 3 (MXN) (SSM)
 
 - **Deployed earlier** (laptop, `jason` 0x971C…2e9c, blocks 70,933,189–194, `eba1c4c8`): future `0x48C9…926e`, index
