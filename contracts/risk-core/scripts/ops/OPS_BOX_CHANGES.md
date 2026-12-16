@@ -5,6 +5,25 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-16 ~09:55–09:57 UTC: MXNB-31DEC26 listed in markets-service (ECS)
+
+Owner approved, 2026-12-16.
+
+- **`FUTURE_SERIES`** gains `MXNB-31DEC26` on markets-service and the matcher (`fff5f78d`).
+  - The entry: future `0x48C9…926e`, expiry 1798732800, linear, 1,000 MXNB a contract, amount scale 1e15 (1 MXNB),
+    taker fee 5 bps.
+  - The plan changed nothing else: 2 add, 2 change, 2 destroy, the task definitions and services.
+  - Before applying, the planned list was parsed and validated with the service's own `parseFutureSeries` /
+    `validate`.
+- **Applied through `with-matcher-mute.sh`.** The old matcher `f38aac17…` and the old markets-service `3a6dfa28…`
+  were both STOPPED and both deployments COMPLETED; the matcher heartbeat was fresh, and matcher-dead was unmuted.
+- **Read back:**
+  - the matcher logged `future_contract_size_verified market=MXNB-31DEC26 contract_size=1000`;
+  - `GET /markets` lists it (base MXNB, multiplier 1000, 5 bps), and `/book?symbol=MXNB-31DEC26` answers 200.
+- **Keeper:** its 09:25 mark was still "book returned 400" (to carry). From now `/book` answers, but with no levels,
+  as EURC's does: these self-priced books do not appear there. The EURC keeper also marks to carry (09:04).
+- **Docs** (api-docs `c7a6f42`, pushed): "not yet trading" dropped; MXNB added to the OpenAPI examples' market lists.
+
 ## 2026-12-16 09:44–09:50 UTC: MXNB maker live; mxnb-book-enable landed: MXNB-31DEC26 open on the book (ECS, SSM)
 
 Owner approved, 2026-12-16.
