@@ -5,6 +5,24 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-17 08:19–08:22 UTC: MXNB-31MAR27 maker started, dry run; the canary watches #78 (ECS)
+
+Owner approved, 2026-12-17.
+
+- **Apply.** `onchain_book_mxnb_31mar27_maker_account_id` "78"; `desired_count_market_maker_book_mxnb_31mar27 = 1`
+  in the gitignored `counts.auto.tfvars`. Plan: 5 add, 2 change, 1 destroy.
+  - Added: the service and task definition, and log groups `market-maker-book-mxnb-31mar27` and `mxn-rate-31mar27`.
+  - The key grant now covers `mm_book_mxnb_mar_private_key`.
+  - The execution service's `SETTLEMENT_CANARY_ACCOUNTS` went 60,58,77 → 60,58,77,78. Old execution task `c71d2e8c…`
+    STOPPED; the deployment COMPLETED.
+- **Maker** task `32793566…`: `preflight ok` on market 4 (not enabled), account 78, owner `0xF8a1…`, expiry
+  1806508800. It would `setCurve` twice and `registerMaker` (dry run), with mid offset 49,909 ticks (0.049909) and
+  half spread 50.
+- **Seen, not caused by this:** the settlement canary logs `invariant_failures` "cash backing / wrapper backing /
+  issuer controls check failed to run: Invalid parameters were provided to the RPC method".
+  - About 1,270 times in the 24 h before this deploy, all from the old task `c71d2e8c…`.
+  - Open: why does the RPC refuse those calls?
+
 ## 2026-12-17 UTC: the $500 split, #77 -> #78 (owner, laptop, chain)
 
 Owner ran `scripts/ops/mxnb_31mar27_maker_setup.sh --send` (`ae45e788`).

@@ -17,7 +17,8 @@
 variable "onchain_book_mxnb_31mar27_maker_account_id" {
   description = "The MXNB-31MAR27 maker's account, held by 0xF8a1…b0f6 under MarginEngine v2. Empty creates nothing."
   type        = string
-  default     = ""
+  # #78, created 2026-12-17 (0x014c9e3f…) by mxnb_31mar27_maker_setup.sh: 500 USDC split from #77
+  default = "78"
 }
 
 variable "market_maker_book_mxnb_31mar27_dry_run" {
