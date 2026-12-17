@@ -33,6 +33,8 @@ MAX=1157920892373161954235709850086879078532699846656405640394575840079131296399
 MIN_GAS_WEI=5000000000000000 # 0.005 ETH
 
 c() { cast call "$@" --rpc-url "$RPC_URL" | awk '{print $1}'; }
+# a >= b on unbounded integers: bash's -ge wraps past 2^63, and 18-dp amounts (1,000 = 1e21) are past it
+ge() { python3 -c "import sys; sys.exit(0 if int(sys.argv[1]) >= int(sys.argv[2]) else 1)" "$1" "$2"; }
 key() {
   local k; k=$(aws ssm get-parameter --region us-east-1 --name "$1" --with-decryption --query Parameter.Value --output text)
   [ "$(cast wallet address --private-key "$k")" = "$2" ] || { echo "the key in $1 does not derive $2"; exit 1; }
@@ -46,11 +48,11 @@ mar_eth=$(cast balance $MAR_OWNER --rpc-url "$RPC_URL")
 mar_usdc=$(c $USDC 'balanceOf(address)(uint256)' $MAR_OWNER)
 mar_accounts=$(c $SUBACCOUNTS 'balanceOf(address)(uint256)' $MAR_OWNER)
 echo "#77 cash $dec_cash; March wallet ETH $mar_eth wei, USDC $mar_usdc, accounts $mar_accounts"
-[ "$mar_eth" -ge "$MIN_GAS_WEI" ] || { echo "fund $MAR_OWNER with ETH first (>= 0.005)"; exit 1; }
+ge "$mar_eth" "$MIN_GAS_WEI" || { echo "fund $MAR_OWNER with ETH first (>= 0.005)"; exit 1; }
 
 # 1. withdraw: only from a #77 still holding the whole 1,000, and only once December quotes the halved curve
-if [ "$mar_accounts" = 0 ] && [ "$mar_usdc" -lt "$AMOUNT" ]; then
-  [ "$dec_cash" -ge 1000000000000000000000 ] || { echo "#77 holds under 1,000: already withdrawn? stop and look"; exit 1; }
+if [ "$mar_accounts" = 0 ] && ! ge "$mar_usdc" "$AMOUNT"; then
+  ge "$dec_cash" 1000000000000000000000 || { echo "#77 holds under 1,000: already withdrawn? stop and look"; exit 1; }
   td=$(aws ecs describe-services --region us-east-1 --cluster numo-exchange --services market-maker-book-mxnb \
          --query 'services[0].taskDefinition' --output text)
   curve=$(aws ecs describe-task-definition --region us-east-1 --task-definition "$td" \
@@ -88,9 +90,9 @@ fi
 echo "   account #$ID"
 
 # 3. deposit
-if [ "$(c $SUBACCOUNTS 'getBalance(uint256,address,uint256)(int256)' "$ID" $CASH 0)" -lt "$AMOUNT18" ]; then
+if ! ge "$(c $SUBACCOUNTS 'getBalance(uint256,address,uint256)(int256)' "$ID" $CASH 0)" "$AMOUNT18"; then
   echo "3. approve and deposit 500 USDC into #$ID"
-  [ "$(c $USDC 'allowance(address,address)(uint256)' $MAR_OWNER $CASH)" -ge "$AMOUNT" ] || send "$K" $USDC 'approve(address,uint256)' $CASH $AMOUNT
+  ge "$(c $USDC 'allowance(address,address)(uint256)' $MAR_OWNER $CASH)" "$AMOUNT" || send "$K" $USDC 'approve(address,uint256)' $CASH $AMOUNT
   send "$K" $CASH 'deposit(uint256,uint256)' "$ID" $AMOUNT
 fi
 
