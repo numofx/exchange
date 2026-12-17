@@ -5,6 +5,23 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-17 ~08:00 UTC: MXNB-31MAR27 keeper live; book market 4 created (systemd, vault)
+
+Owner approved, 2026-12-17.
+
+- **Book.** The first `mxnb-book --series 31mar27` run (2026-12-16) timed out waiting for approval. The owner then
+  approved its stale `createMarket` request (`e0e3eef4-…`).
+  - Read back: market 4 is on future `0x48C9…926e`, subId 1806508800, tick 1e12, lot 1e17, closed; `nextMarketId` 5.
+  - Reposted: the proposer marked action 0 landed and skipped it. `setMarketParams(4, …, false)` is proposed
+    (`eee8a65b-…`); the TTL cap, the order params and `mxnb-maker` follow, one at a time.
+  - **Lesson:** a proposer that times out leaves its request open in MPCVault. Approving that request after a
+    repost would run `createMarket` twice. Reject a stale request before reposting.
+- **Keeper live.** `/etc/numo/future-feeds-v3-mxnb-31mar27.env` now has `DRY_RUN=false`; the dry-run copy is in
+  `.bak-dryrun`. sha256 `495e0fd6…` matches the repo. Restarted.
+  - The start line no longer says DRY RUN.
+  - The first mark is 0.049815 (carry) on index 0.050100, tx `0x1d538147…e08e`. That clears the dry run's expected
+    `forward-mark-late` (the listing's mark was 21 h old).
+
 ## 2026-12-16 10:42–10:45 UTC: MXNB-31MAR27 listed on chain; its keeper installed, dry run (SSM, vault, systemd)
 
 Owner approved, 2026-12-16 (2.0% carry; the listing). Run-sheet `docs/mxnb-31mar27-listing-runsheet.md`, M3–M4.
