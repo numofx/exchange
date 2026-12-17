@@ -5,6 +5,16 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-17 ~08:45 UTC: mxnb-book-enable --series 31mar27 landed: MXNB-31MAR27 open on book market 4 (vault)
+
+Owner approved, 2026-12-17.
+
+- MPCVault `08909484-…`, digest `0xb4fbffb8…c45b07`, tx `0x428f4df9…84ec`: `setMarketParams(4, …, true)`.
+- **Read back:** `markets(4).enabled` true.
+  - `quote` with no account fills 1 contract at buy 0.050028 / sell 0.049893.
+  - It fills 11 contracts at buy 0.050159 / sell 0.049761, and 11.5 only to 11: #78's 110 lots a side.
+- Not yet in `/markets` or the app: listing is the next step.
+
 ## 2026-12-17 08:36–08:39 UTC: MXNB-31MAR27 maker live on market 4 (ECS)
 
 Owner approved, 2026-12-17.
