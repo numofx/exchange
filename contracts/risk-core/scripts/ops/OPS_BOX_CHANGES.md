@@ -5,6 +5,27 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-17 UTC: the $500 split, #77 -> #78 (owner, laptop, chain)
+
+Owner ran `scripts/ops/mxnb_31mar27_maker_setup.sh --send` (`ae45e788`).
+
+- **The script's first dry run stopped on a bug.** bash `-ge` wraps past 2^63, so #77's 1e21 cash read as under
+  1,000. Nothing was sent. All five comparisons were moved to python.
+- **Sent:**
+
+  | Step | Tx |
+  |---|---|
+  | `cash.withdraw(77, 500e6, 0xF8a1…b0f6)`, from #77's wallet | `0x9dc643cf…55b6` |
+  | `SubAccounts.createAccount(0xF8a1…, engine v2)` gave **#78** | `0x014c9e3f…6351` |
+  | USDC `approve(cash, 500e6)` | `0x893f9f9f…87d2` |
+  | `cash.deposit(78, 500e6)` | `0x7f7f60f9…a57a9` |
+  | `setAssetAllowances(78, book v3, [(future, max, max), (cash, max, max)])` | `0x57c01afc…4215` |
+
+- **Read back:**
+  - #78: owner `0xF8a1…b0f6`, manager MarginEngine v2, cash 500.0, all four book allowances max;
+  - #77: cash 500.000001;
+  - the March wallet: 0 USDC, 0.049997 ETH.
+
 ## 2026-12-17 08:04–08:13 UTC: book market 4 set up; March maker funded; December's maker halved (vault, ECS)
 
 Owner approved, 2026-12-17.
