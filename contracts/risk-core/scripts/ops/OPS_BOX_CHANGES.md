@@ -5,6 +5,19 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-17 08:36–08:39 UTC: MXNB-31MAR27 maker live on market 4 (ECS)
+
+Owner approved, 2026-12-17.
+
+- **Apply.** `market_maker_book_mxnb_31mar27_dry_run` false; the plan changed only `MM_BOOK_DRY_RUN`. The dry-run
+  task `32793566…` was STOPPED before the new one was read.
+- **Live task** `a4464f52…`, read from its own stream:
+  - `curve set` 1 (the halved curve) and 2 (`0x27b4e6a8…`);
+  - `maker registered` account 78 (`0x006823d3…`);
+  - `preflight ok`, still with `market_enabled=false`;
+  - the first spline at mid 49,960 ticks (0.049960), then refreshes about every 55 s.
+- **Read back:** `makers(4)` = [78]. `mxnb-book-enable --series 31mar27` dry run passes custody, index and makers.
+
 ## 2026-12-17 08:19–08:22 UTC: MXNB-31MAR27 maker started, dry run; the canary watches #78 (ECS)
 
 Owner approved, 2026-12-17.
