@@ -5,6 +5,25 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-17 08:04–08:13 UTC: book market 4 set up; March maker funded; December's maker halved (vault, ECS)
+
+Owner approved, 2026-12-17.
+
+- **`mxnb-book --series 31mar27` and `mxnb-maker --series 31mar27` landed.** Read back:
+  - market 4: fee 5 bps, take age 1, max TTL 3600, max makers 10, closed;
+  - `maxSelfPricedTtl(4)` 60; `orderParams(4)` (2, 1000);
+  - `makerAllowed(0xF8a1…b0f6)` true.
+- **Funded by the owner:** 0.05 ETH to the March maker `0xF8a1…b0f6`. #77 measured 0.00073 ETH a day over its first
+  22 h (about 1,430 sends, 0.006 gwei), so this lasts to about 23 Feb. **Top up about 0.03 ETH by mid-February.**
+  No gas alert watches it.
+- **December's maker halved** (`market-maker-book-mxnb.tf`), for the $500 split.
+  - Env changes: curve 216 → 110 lots a side; max position 400 → 200; skew 1 → 2 ticks a lot. The plan changed only
+    the task definition (replaced) and the service.
+  - Old task `b817733a…` STOPPED; new task `07d3803a…` on revision 4 refreshes about every 55 s (its own stream).
+  - **Read back on chain:** `quote` on market 3 fills 10.5 and 11.0 contracts both ways, and 11.5 only to 11.0:
+    110 lots a side.
+- **Next:** the owner runs `mxnb_31mar27_maker_setup.sh --send`.
+
 ## 2026-12-17 ~08:00 UTC: MXNB-31MAR27 keeper live; book market 4 created (systemd, vault)
 
 Owner approved, 2026-12-17.

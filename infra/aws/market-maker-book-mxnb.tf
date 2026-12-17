@@ -86,13 +86,14 @@ resource "aws_ecs_task_definition" "market_maker_book_mxnb" {
         { name = "MM_BOOK_REFERENCE_URL", value = "http://127.0.0.1:8788/usd-per-mxn" },
         { name = "MM_BOOK_REFERENCE_MAX_AGE_SECONDS", value = "300" },
         { name = "MM_BOOK_SELF_PRICED", value = "true" },
-        # 8 lots x1.2, ten rungs, 5 bps (25 ticks) apart: 216 lots, ~$1,080 a side; 10 bps (50 ticks) half spread
-        { name = "MM_BOOK_CURVE", value = "8@0,10@25,12@50,14@75,17@100,21@125,25@150,30@175,36@200,43@225" },
+        # Halved 2026-12-17 for the split with MXNB-31MAR27 (owner, 2026-12-16: $500 each): 110 lots, ~$550 a side,
+        # as market-maker-book-mxnb-31mar27.tf; ten rungs 5 bps (25 ticks) apart, 10 bps (50 ticks) half spread
+        { name = "MM_BOOK_CURVE", value = "4@0,5@25,6@50,7@75,9@100,11@125,13@150,15@175,18@200,22@225" },
         { name = "MM_BOOK_HALF_SPREAD_TICKS", value = "50" },
-        # 40 contracts (~$2,000), IM ~$300 of the 1,000 USDC
-        { name = "MM_BOOK_MAX_POSITION_LOTS", value = "400" },
-        # 1 tick a lot to 10 bps (50 ticks): full skew at 50 lots, ~$250
-        { name = "MM_BOOK_SKEW_TICKS_PER_LOT", value = "1" },
+        # 20 contracts (~$1,000), IM ~$150 of the 500 USDC left after the split
+        { name = "MM_BOOK_MAX_POSITION_LOTS", value = "200" },
+        # 2 ticks a lot to 10 bps (50 ticks): full skew at 25 lots, ~$125
+        { name = "MM_BOOK_SKEW_TICKS_PER_LOT", value = "2" },
         { name = "MM_BOOK_MAX_SKEW_TICKS", value = "50" },
         # 60 s / 50 s, as cNGN: ~1,700 sends a day. The book caps a self-priced ttl at 60; 50 + 5 poll + 3 inside it.
         { name = "MM_BOOK_TTL_SECONDS", value = "60" },
