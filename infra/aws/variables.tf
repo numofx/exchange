@@ -451,6 +451,18 @@ variable "future_series" {
     contract_size   = "1000"
     amount_scale    = "1000000000000000" # 1 MXNB: 1e18 per 1,000 MXNB contract
     taker_fee_bps   = 5                  # the book's own 5 bps (mxnb-book setMarketParams)
+    }, {
+    # MXNB-31MAR27: a further series on the same future (mxnb-list --series 31mar27, 2026-12-16 10:42 UTC). Expiry
+    # Wed 2027-03-31 16:00 UTC, last trade 15:30. Opened on OnchainBook v3 market 4 2026-12-17 (mxnb-book-enable
+    # --series 31mar27); its maker is #78 (market-maker-book-mxnb-31mar27).
+    asset_address   = "0x48C99AE6Cb20AF12ea676C4eB32147AC2429926e"
+    expiry          = 1806508800
+    manager_address = "0x0705219a1594d5Fc5dC2573da4082cAf3e1B0950"
+    kind            = "linear"
+    base_asset      = "MXNB"
+    contract_size   = "1000"
+    amount_scale    = "1000000000000000" # 1 MXNB: 1e18 per 1,000 MXNB contract
+    taker_fee_bps   = 5                  # the book's own 5 bps (setMarketParams on market 4)
   }]
 
   validation {
