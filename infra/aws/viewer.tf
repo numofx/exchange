@@ -19,8 +19,9 @@
 variable "image_viewer" {
   description = "The viewer image (numofx/viewer viewer/Dockerfile, ARM64), by git SHA. Empty creates nothing here."
   type        = string
-  # numofx/viewer at d507a862 (2026-12-13): /markouts P&L net of protocol fees owed; DAYA.USDNGN ladder
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/viewer:d507a8622303"
+  # numofx/viewer at 49c25a51 (2026-12-17): /markouts hourly checks panel (each hour's fills and the vault's holdings at
+  # its end). Rollback: d507a8622303.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/viewer:49c25a51786b"
 }
 
 variable "viewer_domain" {
