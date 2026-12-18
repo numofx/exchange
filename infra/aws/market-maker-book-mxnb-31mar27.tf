@@ -40,9 +40,12 @@ variable "desired_count_market_maker_book_mxnb_31mar27" {
 
 locals {
   book_mxnb_31mar27_enabled = var.image_market_maker_book_mxnb != "" && var.onchain_book_mxnb_31mar27_maker_account_id != ""
-  # OnchainBook v3; MXNB-31MAR27 is its market 4 (mxnb-book --series 31mar27).
+  # OnchainBook v3; MXNB-31MAR27 is its market 5 (mxnb-book --series 31mar27), which replaces market 4: 4 has a
+  # 100 MXNB lot and a 1e12 tick, fixed at createMarket; 5 has a 10 MXNB lot and a 1e11 tick (owner, 2026-12-18:
+  # a $10 lock filled MX$100). Every lot and tick below is ten of market 4's, so the quote is the same in MXNB and
+  # in price. mxnb-book-switch closes 4 and opens 5.
   mm_book_mxnb_31mar27_book      = "0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1"
-  mm_book_mxnb_31mar27_market_id = "4"
+  mm_book_mxnb_31mar27_market_id = "5"
 }
 
 resource "aws_ecs_task_definition" "market_maker_book_mxnb_31mar27" {
@@ -71,17 +74,18 @@ resource "aws_ecs_task_definition" "market_maker_book_mxnb_31mar27" {
         { name = "MM_BOOK_REFERENCE_URL", value = "http://127.0.0.1:8788/usd-per-mxn" },
         { name = "MM_BOOK_REFERENCE_MAX_AGE_SECONDS", value = "300" },
         { name = "MM_BOOK_SELF_PRICED", value = "true" },
-        # Half of December's: 110 lots, ~$550 a side; rungs 5 bps (25 ticks) apart, 10 bps (50 ticks) half spread
-        { name = "MM_BOOK_CURVE", value = "4@0,5@25,6@50,7@75,9@100,11@125,13@150,15@175,18@200,22@225" },
-        { name = "MM_BOOK_HALF_SPREAD_TICKS", value = "50" },
+        # Half of December's: 1,100 lots of 10 MXNB, ~$550 a side; rungs 5 bps (250 ticks) apart, 10 bps (500 ticks)
+        # half spread. Market 4's curve was 4@0,5@25,...,22@225 in 100 MXNB lots and 1e12 ticks: the same quote.
+        { name = "MM_BOOK_CURVE", value = "40@0,50@250,60@500,70@750,90@1000,110@1250,130@1500,150@1750,180@2000,220@2250" },
+        { name = "MM_BOOK_HALF_SPREAD_TICKS", value = "500" },
         # 20 contracts (~$1,000), IM ~$150 of the 500 USDC
-        { name = "MM_BOOK_MAX_POSITION_LOTS", value = "200" },
-        # 2 ticks a lot to 10 bps (50 ticks): full skew at 25 lots, ~$125, the same share of the cap as December
+        { name = "MM_BOOK_MAX_POSITION_LOTS", value = "2000" },
+        # 2 ticks a lot to 10 bps (500 ticks): full skew at 250 lots (2,500 MXNB, ~$125), as on market 4
         { name = "MM_BOOK_SKEW_TICKS_PER_LOT", value = "2" },
-        { name = "MM_BOOK_MAX_SKEW_TICKS", value = "50" },
+        { name = "MM_BOOK_MAX_SKEW_TICKS", value = "500" },
         { name = "MM_BOOK_TTL_SECONDS", value = "60" },
         { name = "MM_BOOK_REFRESH_SECONDS", value = "50" },
-        { name = "MM_BOOK_REPRICE_TICKS", value = "5" }, # ~1 bp
+        { name = "MM_BOOK_REPRICE_TICKS", value = "50" }, # ~1 bp
         { name = "MM_BOOK_CUTOFF_SECONDS", value = "3600" },
         { name = "MM_BOOK_MAX_DIVERGENCE_BPS", value = "150" },
         { name = "MM_BOOK_POLL_SECONDS", value = "5" },

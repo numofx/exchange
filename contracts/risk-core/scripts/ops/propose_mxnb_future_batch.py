@@ -11,6 +11,11 @@
   mxnb-maker        setMakerAllowed(owner, true) on the book, built here: the v3 book quotes a spline only for an
                     allowed owner, and the book maker's preflight refuses to start without it. The owner is the series'
                     maker wallet (SERIES[...]["makerOwner"]; keys in SSM, never printed).
+  mxnb-book-switch  --series 31mar27: setMarketParams(R, ..., false) then setMarketParams(N, ..., true), for a series
+                    whose market N replaces its market R (SERIES[...]["replaces"]). MPCVault proposes one call at a
+                    time, so R is disabled first: between the two the series has no enabled market (the markets
+                    service then serves no depth for it) rather than two (which it refuses). mxnb-book-enable is
+                    refused for such a series.
   mxnb-list         --series 31mar27 (or later): setContract(expiry, expiry - fixingWindow, initial mark) on the same
                     future, built here. The initial mark is the keeper's carry forward at the series' carry
                     (discountForward), unless --initial-mark pins the dry run's.
@@ -40,11 +45,13 @@ Enable gates:
 Book gates:
   custody    the vault owns the book; enable landed (cap above 0, on the TradeModule)
   next       createMarket will number the market N (nextMarketId N, or market N already on this series: resuming)
-  unique     no other book market trades this future's series
+  unique     no other book market trades this future's series, except the market it replaces
 Maker gates: custody (the vault owns the book), owner (MAKER_OWNER is not the vault, the forward signer, or any
 other maker's wallet already allowed: one bot per key).
 Book-enable gates: custody (market N on this series, disabled or already enabled), index, makers (at least one
 registered on N).
+Switch gates: custody (market N set up), replaced (market R trades this series with the artifact's params, so the
+disable changes only `enabled`), makers (at least one registered on N), index.
 
 It NEVER signs, executes or broadcasts. Without --propose it prints the gates and the sheet. With --propose each action
 goes to the MPCVault app for a human to approve, one at a time, from the vault, through perp_cap_guard.
@@ -78,8 +85,8 @@ word_address, word_uint, digest = v1p.word_address, v1p.word_uint, v1p.digest
 ROOT = v1p.ROOT
 NAME = "MXNB_FUTURE"
 SETUP, ENABLE, BOOK, BOOK_ENABLE, MAKER = "mxnb-setup", "mxnb-enable", "mxnb-book", "mxnb-book-enable", "mxnb-maker"
-LIST = "mxnb-list"
-BUILT = (BOOK_ENABLE, MAKER, LIST)
+LIST, SWITCH = "mxnb-list", "mxnb-book-switch"
+BUILT = (BOOK_ENABLE, MAKER, LIST, SWITCH)
 # The MXNB book maker's owner (its key only in SSM). Two bots on one key collide on nonces: not #60's or the MM wallet's.
 MAKER_OWNER = "0xbd8D4Ed4a4D1ee35c0aCCE9F5F8b45ee0dc82D1A"
 DEPLOYED_SERIES = "31dec26"
@@ -87,7 +94,11 @@ DEPLOYED_SERIES = "31dec26"
 # carry: the keeper's CARRY for it, and the listing mark's; decided per series.
 SERIES = {
   DEPLOYED_SERIES: {"symbol": "MXNB-31DEC26", "makerOwner": MAKER_OWNER},
-  "31mar27": {"symbol": "MXNB-31MAR27", "expiry": 1806508800, "bookMarketId": 4,
+  # Book market 5 replaces 4 (opened 2026-12-17, 100 MXNB lots): a lot is fixed by createMarket, so a 10 MXNB lot
+  # (owner, 2026-12-18: a $10 lock filled MX$100, half of it) is a new market. The tick is a tenth too, so the maker's
+  # whole-tick skew per lot is the same per MXNB; the minimum resting order stays 200 MXNB (20 lots).
+  "31mar27": {"symbol": "MXNB-31MAR27", "expiry": 1806508800, "bookMarketId": 5, "replaces": 4,
+              "bookTick": 10**11, "bookLot": 10**16, "bookMinLots": 20,
               # SSM /numo/exchange/mm_book_mxnb_mar_private_key, created 2026-12-16, never printed
               "makerOwner": "0xF8a13997a32111b9004Ba9Ed3e34AB8dc32Bb0f6",
               "carry": 20 * 10**15},
@@ -143,9 +154,10 @@ def for_series(d: dict, key: str) -> dict:
   if key == DEPLOYED_SERIES:
     return {**d, "series": key, "symbol": s["symbol"], "makerOwner": s["makerOwner"]}
   expiry = int(s["expiry"])
+  book = {k: s[k] for k in ("bookTick", "bookLot", "bookMinLots", "replaces") if k in s}
   return {**d, "series": key, "symbol": s["symbol"], "makerOwner": s["makerOwner"], "expiry": expiry,
           "subId": expiry, "lastTradeTime": expiry - int(d["fixingWindow"]), "bookMarketId": s["bookMarketId"],
-          "carry": s["carry"]}
+          "carry": s["carry"], **book}
 
 
 def other_makers(d: dict) -> dict:
@@ -171,8 +183,9 @@ def abi_string(s: str) -> str:
 # the batches
 # ---------------------------------------------------------------------------------------------
 
-def market_params(d: dict, enabled: bool) -> str:
-  return (selector("setMarketParams") + word_uint(int(d["bookMarketId"])) + word_uint(int(d["bookTakerFee"]))
+def market_params(d: dict, enabled: bool, market: int | None = None) -> str:
+  n = int(d["bookMarketId"]) if market is None else market
+  return (selector("setMarketParams") + word_uint(n) + word_uint(int(d["bookTakerFee"]))
           + word_uint(int(d["bookTakeMaxAge"])) + word_uint(int(d["bookMaxTtl"])) + word_uint(int(d["bookMaxMakers"]))
           + word_uint(1 if enabled else 0))
 
@@ -199,6 +212,8 @@ def expected_actions(batch: str, d: dict) -> list[tuple[str, str]]:
              + word_uint(int(d["bookMaxOrders"])))]
   if batch == MAKER:
     return [(d["book"], selector("setMakerAllowed") + word_address(d["makerOwner"]) + word_uint(1))]
+  if batch == SWITCH:
+    return [(d["book"], market_params(d, False, int(d["replaces"]))), (d["book"], market_params(d, True))]
   if batch == LIST:
     return [(d["future"], selector("setContract") + word_uint(int(d["expiry"])) + word_uint(int(d["lastTradeTime"]))
              + word_uint(int(d["listMark"])))]
@@ -235,6 +250,9 @@ def postconditions(chain: Chain, batch: str, d: dict, vault: str) -> list:
             == (int(d["bookMinLots"]), int(d["bookMaxOrders"]))]
   if batch == MAKER:
     return [lambda: w(d["book"], "makerAllowed", word_address(d["makerOwner"])) == 1]
+  if batch == SWITCH:
+    r = int(d["replaces"])
+    return [lambda: book_market(chain, d, r)[12] == 0, lambda: book_market(chain, d, n)[12] == 1]
   if batch == LIST:
     s = word_uint(int(d["subId"]))
     return [lambda: (w(d["future"], "futureContracts", s, index=0), w(d["future"], "futureContracts", s, index=2),
@@ -394,8 +412,38 @@ def gate_book(chain: Chain, d: dict, vault: str) -> list[Gate]:
                + ("; enable landed" if opened else f"; {ENABLE} has not landed")),
           Gate("next", nxt == n or resuming, f"nextMarketId {nxt}" + (f": createMarket makes {n}" if nxt == n else
                " (market already on this series: resuming)" if resuming else f", not {n}: redeploy the artifact")),
-          Gate("unique", not others, f"also on book markets {others}" if others else "no other book market trades it"),
-          gate_index(chain, d), gate_parity(chain, d, opened=True)]
+          unique_verdict(others, d.get("replaces")), gate_index(chain, d), gate_parity(chain, d, opened=True)]
+
+
+def unique_verdict(others: list[int], replaces: int | None) -> Gate:
+  """The series trades on no other book market, except the one this market replaces (switched off by SWITCH)."""
+  extra = [i for i in others if i != replaces]
+  if extra:
+    return Gate("unique", False, f"also on book markets {extra}")
+  return Gate("unique", True, f"replaces book market {replaces} ({SWITCH} disables it)" if others
+              else "no other book market trades it")
+
+
+def replaced_verdict(fields: list[int], d: dict) -> Gate:
+  """Market R as the switch's disable rewrites it: this series, the artifact's params. Anything else would change."""
+  want = [int(d["future"], 16), int(d["subId"]), int(d["bookTakerFee"]), int(d["bookTakeMaxAge"]), int(d["bookMaxTtl"]),
+          int(d["bookMaxMakers"])]
+  have = [fields[0], fields[2], fields[8], fields[9], fields[10], fields[11]] if len(fields) >= 13 else []
+  r = d["replaces"]
+  if have != want:
+    return Gate("replaced", False, f"market {r} is not this series with the artifact's params: the disable would change it")
+  return Gate("replaced", True, f"market {r}: this series, the artifact's params, " + ("enabled" if fields[12] else "disabled"))
+
+
+def gate_switch(chain: Chain, d: dict, vault: str) -> list[Gate]:
+  n = int(d["bookMarketId"])
+  ready = all(h() for h in postconditions(chain, BOOK, d, vault))
+  raw = chain.call(d["book"], selector("makers") + word_uint(n))
+  count = int(raw[64:128], 16) if len(raw) >= 128 else 0
+  return [Gate("custody", ready, f"book market {n} set up" if ready else f"{BOOK} has not landed"),
+          replaced_verdict(book_market(chain, d, int(d["replaces"])), d),
+          Gate("makers", count > 0, f"{count} maker(s) registered on market {n}"),
+          gate_index(chain, d)]
 
 
 def gate_book_enable(chain: Chain, d: dict, vault: str) -> list[Gate]:
@@ -447,7 +495,7 @@ def gate_list(chain: Chain, d: dict, vault: str) -> list[Gate]:
   return gates
 
 
-GATES = {LIST: gate_list, MAKER: gate_maker, SETUP: gate_setup, ENABLE: gate_enable, BOOK: gate_book, BOOK_ENABLE: gate_book_enable}
+GATES = {SWITCH: gate_switch, LIST: gate_list, MAKER: gate_maker, SETUP: gate_setup, ENABLE: gate_enable, BOOK: gate_book, BOOK_ENABLE: gate_book_enable}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -490,7 +538,25 @@ def self_test() -> int:
           "bookMaxOrders": 1000}
   dec, mar = for_series(base, DEPLOYED_SERIES), for_series(base, "31mar27")
   assert (dec["subId"], dec["bookMarketId"], dec["carry"], dec["makerOwner"]) == (1798732800, 3, 35 * 10**15, MAKER_OWNER)
-  assert (mar["subId"], mar["expiry"], mar["lastTradeTime"], mar["bookMarketId"]) == (1806508800, 1806508800, 1806507000, 4)
+  assert (mar["subId"], mar["expiry"], mar["lastTradeTime"], mar["bookMarketId"]) == (1806508800, 1806508800, 1806507000, 5)
+  assert (mar["bookTick"], mar["bookLot"], mar["bookMinLots"], mar["replaces"]) == (10**11, 10**16, 20, 4)
+  assert (dec["bookTick"], dec["bookLot"], dec["bookMinLots"], "replaces" in dec) == (10**12, 10**17, 2, False)
+  assert mar["bookMinLots"] * mar["bookLot"] == dec["bookMinLots"] * dec["bookLot"], "the minimum order stays 200 MXNB"
+  create = expected_actions(BOOK, mar)[0][1]
+  assert create[10 + 64 * 4:10 + 64 * 6] == word_uint(10**11) + word_uint(10**16), "market 5's tick and lot"
+  assert expected_actions(BOOK, mar)[3][1] == "0x" + keccak(b"setOrderParams(uint256,uint32,uint32)").hex()[:8] \
+    + word_uint(5) + word_uint(20) + word_uint(1000)
+  off, on = expected_actions(SWITCH, mar)
+  assert off[1][10:74] == word_uint(4) and off[1][-64:] == word_uint(0), "the switch closes 4 first"
+  assert on[1][10:74] == word_uint(5) and on[1][-64:] == word_uint(1), "then opens 5"
+  assert off[1][74:-64] == on[1][74:-64], "with the same params: only enabled changes"
+  assert unique_verdict([], 4).ok and unique_verdict([4], 4).ok
+  assert not unique_verdict([3], 4).ok and not unique_verdict([4, 3], 4).ok and not unique_verdict([4], None).ok
+  m4 = [int(mar["future"], 16), 0, 1806508800, 0, 0, 0, 10**12, 10**17, 5 * 10**14, 1, 3600, 10, 1]
+  assert replaced_verdict(m4, mar).ok
+  for i in (0, 2, 8, 9, 10, 11):
+    assert not replaced_verdict([*m4[:i], m4[i] + 1, *m4[i + 1:]], mar).ok, f"field {i} differs from the artifact"
+  assert not replaced_verdict([], mar).ok
   assert mar["makerOwner"].lower() != MAKER_OWNER.lower()
   assert not maker_owner_verdict(MAKER_OWNER, v, fs, other_makers(mar)).ok, "#77's wallet quotes December"
   assert not maker_owner_verdict(mar["makerOwner"], v, fs, other_makers(dec)).ok, "and March's quotes March"
@@ -498,8 +564,9 @@ def self_test() -> int:
   assert expected_actions(LIST, {**mar, "listMark": 495 * 10**14})[0] == (mar["future"], "0x5e3dba2b000000000000000000000000000000000000000000000000000000006bad2300000000000000000000000000000000000000000000000000000000006bad1bf800000000000000000000000000000000000000000000000000afdbfcdc61c000")
   assert expected_actions(BOOK, mar)[0][1][10:74] == word_uint(0)[:24] + mar["future"][2:]
   assert expected_actions(BOOK, mar)[0][1][74:138] == word_uint(1806508800), "March's book market is on March's subId"
-  assert expected_actions(BOOK_ENABLE, mar)[0][1][10:74] == word_uint(4)
-  for bad in ((LIST, DEPLOYED_SERIES, None), (SETUP, "31mar27", None), (ENABLE, "31mar27", None), (BOOK, "31mar27", 1)):
+  assert expected_actions(BOOK_ENABLE, mar)[0][1][10:74] == word_uint(5)
+  for bad in ((LIST, DEPLOYED_SERIES, None), (SETUP, "31mar27", None), (ENABLE, "31mar27", None), (BOOK, "31mar27", 1),
+              (BOOK_ENABLE, "31mar27", None), (SWITCH, DEPLOYED_SERIES, None)):
     try:
       check_series_args(*bad)
       raise AssertionError(f"{bad} was accepted")
@@ -507,6 +574,7 @@ def self_test() -> int:
       pass
   check_series_args(LIST, "31mar27", 1)
   check_series_args(BOOK, "31mar27", None)
+  check_series_args(SWITCH, "31mar27", None)
   assert not oi_cap_gate(0).ok and not oi_cap_gate(3 * ONE).ok
   # the batches match the deploy script's own encoding, when an artifact exists to compare
   for batch, file in FILES.items():
@@ -528,7 +596,10 @@ def run_batch(args, d: dict, chain: Chain, rpc_url: str, vault: str) -> int:
             MAKER: lambda: [f"book.setMakerAllowed({d['makerOwner']}, true) [{d['symbol']}'s maker wallet]"],
             LIST: lambda: [f"future.setContract({d['expiry']}, {d['lastTradeTime']}, {int(d['listMark']) / 1e18:.9f}) "
                    f"[lists {d['symbol']}]"],
-            BOOK: lambda: [f"book.createMarket(future, {d['subId']}, engine, 0, tick, lot) [market {n}: {d['symbol']}]",
+            SWITCH: lambda: [f"book.setMarketParams({d.get('replaces')}, ..., false) [closes {d['symbol']}'s old market]",
+                             f"book.setMarketParams({n}, ..., true) [opens {d['symbol']} on market {n}]"],
+            BOOK: lambda: [f"book.createMarket(future, {d['subId']}, engine, 0, {d['bookTick']}, {d['bookLot']}) "
+                           f"[market {n}: {d['symbol']}]",
                    f"book.setMarketParams({n}, ..., false)", f"book.setSelfPricedTtlCap({n}, ...)",
                    f"book.setOrderParams({n}, ...)"]}[args.batch]()
     built = expected_actions(args.batch, d)
@@ -618,6 +689,11 @@ def check_series_args(batch: str, series: str, initial_mark: int | None) -> None
     raise SystemExit(f"{batch} sets up the future and engine market 3, once: done with {DEPLOYED_SERIES}")
   if initial_mark is not None and batch != LIST:
     raise SystemExit(f"--initial-mark is for {LIST}")
+  replaces = SERIES[series].get("replaces")
+  if replaces is not None and batch == BOOK_ENABLE:
+    raise SystemExit(f"{series}'s market replaces market {replaces}: open it with {SWITCH}, which closes {replaces} first")
+  if replaces is None and batch == SWITCH:
+    raise SystemExit(f"{SWITCH} is for a series whose market replaces another: {series}'s does not")
 
 
 if __name__ == "__main__":
