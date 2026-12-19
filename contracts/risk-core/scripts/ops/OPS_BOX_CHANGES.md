@@ -5,6 +5,30 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-19 11:27–11:37 UTC: MXNB-31MAR27 moved to book market 5 (runsheet S3 terraform, S4 vault)
+
+Owner approved, 2026-12-19.
+
+- **S3, terraform** from main at `57028137`, saved plan: only `market-maker-book-mxnb-31mar27` (task definition
+  `:2` -> `:3`), and only `MM_BOOK_MARKET_ID` 4 -> 5 and the ×10 curve, half spread, max position, max skew and
+  reprice. Applied 11:27. The old task STOPPED 11:28:41, the new one started 11:29:21 (no overlap). Preflight: market
+  5, tick 1e11, lot 1e16; #78 registered on 5 (`0x0e679ae3…19f2`); spline posted 11:29:27, refreshing every ~55 s.
+  Market 4 had no quotes from 11:28.
+- **S4, transient unit** `numo-mxnb-book-switch-m5` in `exchange-mxnb-ops` at `7b469e06`, all four gates passed
+  (1 maker on 5), from the vault `0x1dca…f435`:
+
+  | # | Action | MPCVault | Tx |
+  |---|---|---|---|
+  | 0 | `setMarketParams(4, …, false)`, 11:36:13 | `5fb1e245-…` | `0xbde3780b…4fb5` |
+  | 1 | `setMarketParams(5, …, true)`, 11:37:19 | `74a80665-…` | `0xa5a7c81b…439f` |
+
+  No enabled market for 66 s between them; no MXNB-31MAR27 quotes 11:28–11:37.
+- **Read back:** markets 3 and 5 enabled, 4 disabled. `api.numofx.com/book-depth?symbol=MXNB-31MAR27` serves
+  `market_id` 5 with levels; command.numofx.com `/api/venue/market` gives market 5, `lotUnits` 10, bid 0.0494215 /
+  ask 0.0495215. MXNB-31DEC26 unchanged (market 3, `lotUnits` 100).
+- **Still to do:** S5's $10 MXN Mar lock in the dialog (expects MX$190.00); S6 docs (api-docs: market 5, its lot and
+  tick).
+
 ## 2026-12-19 ~11:11 UTC: mxnb-book --series 31mar27 landed: book market 5 created, disabled (runsheet S1; vault)
 
 Owner approved, 2026-12-19 (`docs/mxnb-31mar27-market5-runsheet.md`; S0, rfq-app `e8c1471`, deployed 2026-12-18).
