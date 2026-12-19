@@ -140,12 +140,10 @@ test('the other managers reach the canary the service builds', () => {
   assert.equal(settlementCanaryOptions(withEnv({ SETTLEMENT_CANARY_MANAGER: undefined }, loadConfig)), undefined);
 });
 
-// The whitelist scan is a full-range eth_getLogs that the public RPC refuses: it goes to the keyed endpoint the service
-// already sends through (SEND_RPC_URL), and to RPC_URL when that is unset.
-test('the canary scans logs through SEND_RPC_URL', () => {
-  const keyed = settlementCanaryOptions(withEnv({ SETTLEMENT_CANARY_MANAGER: MANAGER, SETTLEMENT_CANARY_ACCOUNTS: '32', SEND_RPC_URL: 'https://keyed.invalid/k' }, loadConfig));
-  assert.equal(keyed?.logsRpcUrl, 'https://keyed.invalid/k');
-  assert.equal(keyed?.rpcUrl, 'https://example.invalid/rpc', 'the reads stay on RPC_URL');
-  const plain = settlementCanaryOptions(withEnv({ SETTLEMENT_CANARY_MANAGER: MANAGER, SETTLEMENT_CANARY_ACCOUNTS: '32', SEND_RPC_URL: undefined }, loadConfig));
-  assert.equal(plain?.logsRpcUrl, 'https://example.invalid/rpc');
+// The whitelist scan reads the SRM's history. SEND_RPC_URL is publicnode, which refuses archive ranges (2026-12-16 to
+// 12-19 the backing and issuer checks never ran because the scan went there): it stays on RPC_URL, SolidRPC.
+test('the canary scans logs through RPC_URL, never SEND_RPC_URL', () => {
+  const keyed = settlementCanaryOptions(withEnv({ SETTLEMENT_CANARY_MANAGER: MANAGER, SETTLEMENT_CANARY_ACCOUNTS: '32', SEND_RPC_URL: 'https://publicnode.invalid/' }, loadConfig));
+  assert.equal(keyed?.logsRpcUrl, undefined, 'no separate scan endpoint: the scan uses rpcUrl');
+  assert.equal(keyed?.rpcUrl, 'https://example.invalid/rpc');
 });

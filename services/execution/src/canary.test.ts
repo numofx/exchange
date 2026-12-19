@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { buildApp } from './app.js';
-import { DEFAULT_LOGS_FROM_BLOCK, LOGS_CHUNK, SettlementCanary, to18 } from './canary.js';
+import { DEFAULT_LOGS_FROM_BLOCK, LOGS_CHUNK, SettlementCanary, SRM_WHITELIST_CHECKPOINT, to18 } from './canary.js';
 import type { AppConfig } from './config.js';
 import type { ExecuteMatchResponse } from './types.js';
 
@@ -902,7 +902,7 @@ test('the whitelist scan uses the logs client: a refused full-range getLogs on t
 // 2026-11-18: the keyed endpoint is publicnode now, which refuses eth_getLogs over 50,000 blocks. The whitelist scan
 // walks chunks from the SRM's deploy block, never asks for more than that, finds every entry once, and a pass that
 // fails mid-scan resumes where it stopped.
-test('the whitelist scan walks 50k-block chunks from the deploy block and resumes after a failure', async () => {
+test('the whitelist scan walks 30k-block chunks from the deploy block and resumes after a failure', async () => {
   const from = DEFAULT_LOGS_FROM_BLOCK;
   const head = from + 4n * LOGS_CHUNK + 123n;
   const wrapper = '0x9D806fD040a719D27a8E5E77dc5aE0ED1e089493';
@@ -912,7 +912,7 @@ test('the whitelist scan walks 50k-block chunks from the deploy block and resume
   const logsClient = {
     getBlockNumber: async () => head,
     getLogs: async (q: { fromBlock: bigint; toBlock: bigint }) => {
-      assert.ok(q.fromBlock >= from && q.toBlock <= head && q.toBlock - q.fromBlock + 1n <= 50_000n, `refused ${q.fromBlock}..${q.toBlock}`);
+      assert.ok(q.fromBlock >= from && q.toBlock <= head && q.toBlock - q.fromBlock + 1n <= 30_000n, `refused ${q.fromBlock}..${q.toBlock}`);
       if (failAt !== undefined && q.fromBlock >= failAt) throw new Error('timeout');
       asked.push([q.fromBlock, q.toBlock]);
       return at.filter((b) => b >= q.fromBlock && b <= q.toBlock).map(() => ({ args: { asset: wrapper, assetType: 3 } }));
@@ -941,4 +941,68 @@ test('the whitelist scan walks 50k-block chunks from the deploy block and resume
   assert.equal(asked.length, 5, 'resumed: three more chunks, not five from the start');
   assert.equal(asked[2][0], from + 2n * LOGS_CHUNK);
   assert.equal(asked.at(-1)?.[1], head);
+});
+
+// 2026-12-16 09:17 to 12-19: publicnode refused every archive range, so a task that had to scan from the deploy block
+// never ran its backing or issuer checks. Broken: an RPC that refuses anything older than its recent window turns the
+// canary red. Fixed: from a checkpoint the scan reads only recent blocks, and the checkpoint's entries are checked.
+test('an archive-refusing RPC turns the scan red; from a checkpoint it reads only recent blocks and goes green', async () => {
+  const head = DEFAULT_LOGS_FROM_BLOCK + 10_000_000n;
+  const wrapper = '0x9D806fD040a719D27a8E5E77dc5aE0ED1e089493';
+  const asked: [bigint, bigint][] = [];
+  const archiveRefusing = {
+    getBlockNumber: async () => head,
+    getLogs: async (q: { fromBlock: bigint; toBlock: bigint }) => {
+      asked.push([q.fromBlock, q.toBlock]);
+      if (q.fromBlock < head - 50_000n) throw new Error('Invalid parameters were provided to the RPC method.');
+      return [];
+    },
+  };
+  const build = (whitelistCheckpoint?: { manager: `0x${string}`; block: bigint; entries: { asset: `0x${string}`; assetType: number }[] }) =>
+    new SettlementCanary({
+      rpcUrl: config.rpcUrl,
+      chainId: config.chainId,
+      manager: MANAGER,
+      accountIds: [15],
+      intervalMs: 60_000,
+      whitelistCheckpoint,
+      client: {
+        getBlockNumber: async () => head,
+        getLogs: async () => { throw new Error('the read client is not the scan client'); },
+        readContract: async (a: { address: string; functionName: string }) =>
+          a.functionName === 'getMargin' ? 0n : healthyInvariantRead(a),
+      } as never,
+      logsClient: archiveRefusing as never,
+    });
+
+  const red = await build().check();
+  assert.ok(red.invariant_failures.some((f) => f.includes('wrapper backing check failed to run')), red.invariant_failures.join('; '));
+
+  asked.length = 0;
+  const checkpoint = { manager: MANAGER, block: head - 1_000n, entries: [{ asset: wrapper as `0x${string}`, assetType: 3 }] };
+  const green = await build(checkpoint).check();
+  assert.deepEqual(green.invariant_failures, [], green.invariant_failures.join('; '));
+  assert.deepEqual(asked, [[head - 999n, head]], 'one chunk, from just after the checkpoint');
+});
+
+test('the live SRM starts from its recorded whitelist checkpoint, not its deploy block', async () => {
+  const head = SRM_WHITELIST_CHECKPOINT.block + 10n;
+  const asked: bigint[] = [];
+  const canary = new SettlementCanary({
+    rpcUrl: config.rpcUrl,
+    chainId: config.chainId,
+    manager: SRM_WHITELIST_CHECKPOINT.manager,
+    accountIds: [15],
+    intervalMs: 60_000,
+    client: {
+      getBlockNumber: async () => head,
+      getLogs: async () => [],
+      readContract: async (a: { address: string; functionName: string }) =>
+        a.functionName === 'getMargin' ? 0n : healthyInvariantRead(a),
+    } as never,
+    logsClient: { getBlockNumber: async () => head, getLogs: async (q: { fromBlock: bigint }) => { asked.push(q.fromBlock); return []; } } as never,
+  });
+  await canary.check();
+  assert.ok(asked.length > 0 && asked.every((b) => b === SRM_WHITELIST_CHECKPOINT.block + 1n), `asked from ${asked.join(', ')}`);
+  assert.ok(SRM_WHITELIST_CHECKPOINT.entries.length > 0, 'the checkpoint carries the whitelist');
 });

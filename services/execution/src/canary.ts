@@ -193,10 +193,35 @@ export async function checkBorrowers(read: InvariantRead, manager: `0x${string}`
   return out;
 }
 
-/** publicnode refuses eth_getLogs over 50,000 blocks. */
-export const LOGS_CHUNK = 49_999n;
+/**
+ * SolidRPC (RPC_URL) answers eth_getLogs over at most 30,000 blocks, at any depth. publicnode refuses any range that
+ * reaches back past its recent window without a paid token (2026-12: HTTP 403, -32602 "Archive requests require a
+ * personal token", which viem reports as "Invalid parameters"), so the scan never goes there.
+ */
+export const LOGS_CHUNK = 29_999n;
 /** The live SRM 0xDE04…35D4's deploy block (eth_getCode bisection, 2026-11-18). */
 export const DEFAULT_LOGS_FROM_BLOCK = 51_998_433n;
+
+export type WhitelistCheckpoint = {
+  manager: `0x${string}`;
+  /** The last block the entries cover: the scan resumes at block + 1. */
+  block: bigint;
+  entries: readonly { asset: `0x${string}`; assetType: number }[];
+};
+
+/**
+ * The live SRM's whole AssetWhitelisted history, scanned 2026-12-19 over SolidRPC from its deploy block to 72,469,362
+ * (683 calls of 30,000 blocks). A new task scans only from there. An asset whitelisted later is still found: the scan
+ * covers everything after `block`.
+ */
+export const SRM_WHITELIST_CHECKPOINT: WhitelistCheckpoint = {
+  manager: '0xDE0423D0a1E15536265C9513d2e0c10DAb5835D4',
+  block: 72_469_362n,
+  entries: [
+    { asset: '0xC74EfC8B4808803dBCF439E76Fde076d56625b8E', assetType: 2 }, // block 51,998,433, market 1: the perp
+    { asset: '0x37c976bb5d4887a714ef19AF6B83e34fe2f37c98', assetType: 3 }, // block 52,113,004, market 1
+  ],
+};
 
 const ASSET_WHITELISTED_EVENT = {
   type: 'event',
@@ -274,13 +299,19 @@ export type CanarySnapshot = {
 export type CanaryOptions = {
   rpcUrl: string;
   /**
-   * Where the whitelist scan goes: not the public read RPC, which refuses a long scan ("request limit reached"), and
-   * every invariant check starts with it. Unset: rpcUrl. Since 2026-11-18 this is publicnode (the Alchemy key ran out
-   * of its monthly cap), which refuses eth_getLogs over 50,000 blocks: the scan walks chunks from `logsFromBlock`.
+   * Where the whitelist scan goes. Unset: rpcUrl, which is what production uses (SolidRPC, archive reads in 30k-block
+   * chunks). It was SEND_RPC_URL (publicnode) until 2026-12-19: publicnode began refusing archive ranges, and every
+   * execution task started from 2026-12-16 09:17 UTC failed its scan, so the backing and issuer checks never ran.
    */
   logsRpcUrl?: string;
   /** The first block the whitelist scan reads: the manager's deploy block. Default: the live SRM's, 51,998,433. */
   logsFromBlock?: bigint;
+  /**
+   * The whitelist already scanned up to `block`: the scan resumes after it, so a restart reads days of logs, not the
+   * manager's whole history. Default: SRM_WHITELIST_CHECKPOINT when `manager` is the live SRM and `logsFromBlock` is
+   * unset; none otherwise.
+   */
+  whitelistCheckpoint?: WhitelistCheckpoint;
   /** Tests: the scan's client, as `client` is for the reads. */
   logsClient?: Pick<PublicClient, 'getLogs' | 'getBlockNumber'>;
   chainId: number;
@@ -408,6 +439,15 @@ export class SettlementCanary {
             transport: http(options.logsRpcUrl),
           })
         : this.client);
+    const checkpoint =
+      options.whitelistCheckpoint ??
+      (options.logsFromBlock === undefined && options.manager.toLowerCase() === SRM_WHITELIST_CHECKPOINT.manager.toLowerCase()
+        ? SRM_WHITELIST_CHECKPOINT
+        : undefined);
+    if (checkpoint) {
+      this.scannedTo = checkpoint.block;
+      this.scanned = checkpoint.entries.map((e) => ({ asset: e.asset, assetType: e.assetType }));
+    }
     this.log = options.log ?? (() => {});
     this.postAlert = options.postAlert ?? defaultPostAlert;
     this.ping = options.ping ?? defaultPing;
@@ -899,7 +939,6 @@ export function settlementCanaryOptions(config: AppConfig, log?: CanaryOptions['
   if (!canary) return undefined;
   return {
     rpcUrl: config.rpcUrl,
-    logsRpcUrl: config.sendRpcUrl,
     chainId: config.chainId,
     manager: canary.manager,
     otherManagers: canary.otherManagers,

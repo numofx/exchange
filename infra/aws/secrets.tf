@@ -97,10 +97,10 @@ locals {
     # repoint it at the executor's provider.
     mm_private_key = local.use_ssm ? "${local.ssm_arn_prefix}/numo/exchange/mm_private_key" : data.aws_secretsmanager_secret.mm_private_key[0].arn
     mm_rpc_url     = local.use_ssm ? "${local.ssm_arn_prefix}/numo/exchange/mm_rpc_url" : data.aws_secretsmanager_secret.mm_rpc_url[0].arn
-    # A keyed endpoint retried when the free public RPC (rpc_url, mm_rpc_url) refuses a call with 429: every ECS
-    # task shares one NAT IP and so one 25/s limit there. Billed per call, so only the bursty readers get it
-    # (markets-service, the matcher, the options maker), the OnchainBook maker as its only RPC, and execution-service's
-    # transaction sends (SEND_RPC_URL). SSM only.
+    # Since 2026-11-18 this is publicnode, keyless, and rpc_url is the keyed one (SolidRPC): the roles reversed. It is
+    # retried on a 429 (markets-service, the matcher, the options maker) and carries execution-service's sends
+    # (SEND_RPC_URL). It refuses eth_getLogs on archive ranges (2026-12), so nothing that scans history may use it.
+    # SSM only.
     rpc_fallback_url = "${local.ssm_arn_prefix}/numo/exchange/rpc_fallback_url"
     # The OnchainBook maker's dead-man check (healthchecks.io "book-maker", 1 min period, 10 min grace): pinged while
     # the book is quoted. SSM only.
