@@ -114,7 +114,9 @@ variable "image_markets" {
   # markets task). Rollback is ecf3daf72147 with propamm_vault_address = ""; no migration.
   # 2026-12-15: main 3c772a0c (a stale index's EIF_Stale / CLF_DataTooOld revert is band_status index_stale, not
   # unreadable; the matcher retries those reverts). Rollback is 94ed3b9fb4ba, in one apply; no migration.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:3c772a0cbda3"
+  # 2026-12-19: main 04861a5a (c3a7fb31: /book-depth's first rung is each market's own lot, read from markets(id),
+  # then only whole-lot sizes). Rollback is 3c772a0cbda3, in one apply through the mute; no migration.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/markets:04861a5abff2"
 }
 
 variable "image_execution" {

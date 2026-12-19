@@ -5,6 +5,21 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-19 13:09 UTC: markets 04861a5a, /book-depth's first rung is each market's own lot (ECS)
+
+- **Why.** The first rung was 0.001 contract on every market. On MXNB (lot 0.1 on market 3, 0.01 on market 5) the
+  book rounds it to zero, so it showed `filled: "0"` and read as missing liquidity. Now the ladder starts at the
+  market's `lotSize` (read once from `markets(id)` word 7) and keeps only larger sizes that are whole lots
+  (c3a7fb31): MXNB-31DEC26 quotes 0.1, 0.5, 1, 2, 5, 10; MXNB-31MAR27 0.01 then 0.1 … 10; cNGN and EURC unchanged.
+- **Image** `markets:04861a5abff2` (the only markets change since 3c772a0c). Plan: markets, matcher and migrate task
+  definitions, the image the only change. Applied through `with-matcher-mute.sh`: old matcher task STOPPED,
+  heartbeat fresh, unmuted. Task definitions: markets :91, matcher :88, migrate :74 (re-imaged, not run).
+- **Read back:** `/book-depth` market 5 first rung 0.01 filled at 0.0495257; market 3 0.1 (6 rungs); EURC and cNGN
+  0.001 (8 rungs). command.numofx.com `/api/venue/market` builds levels for all four series.
+- **Also:** api-docs book-depth page says the first row is the market's lot; the markets README's Railway section,
+  stale since the move to ECS, now describes this rollout.
+- **Rollback:** markets `3c772a0cbda3`, in one apply through the mute.
+
 ## 2026-12-19 11:27–11:37 UTC: MXNB-31MAR27 moved to book market 5 (runsheet S3 terraform, S4 vault)
 
 Owner approved, 2026-12-19.

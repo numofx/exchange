@@ -548,17 +548,22 @@ env $(cat .env.example | xargs) go run ./cmd/matcher
 
 For a cleaner local env, export the variables from `.env.example` or use your usual dotenv tooling.
 
-## Railway Deploy Contract
+## Deploy (AWS ECS)
 
-Production deploys are expected to run database migrations before the API starts.
-This repository encodes that in `railway.toml`:
+Railway is no longer used (`railway.toml` is a leftover). The service runs on ECS in the `numo-exchange` cluster as
+`markets-service` and `matcher` (one image, two binaries), with migrations in the separate `migrate` task definition.
 
-- Railway builds both the API binary and the migration binary.
-- Railway runs `./migrate` as the pre-deploy command.
-- Railway starts the service only after the migration step succeeds.
+1. `infra/aws/build-and-push.sh` builds HEAD (clean tree only) and pushes `numo-exchange/markets:<sha12>` to ECR.
+2. Set `image_markets`'s default in `infra/aws/variables.tf` to it, with the rollback image in the comment above.
+3. `terraform plan -out=...`: expect only the markets, matcher and migrate task definitions (the image) and the two
+   services.
+4. Apply through `infra/aws/with-matcher-mute.sh terraform apply <plan>`: the matcher is replaced stop-before-start
+   (~70s without a heartbeat), and the script mutes matcher-dead until the old task is STOPPED and the heartbeat is
+   fresh.
+5. Read the change back on api.numofx.com, then record it in `contracts/risk-core/scripts/ops/OPS_BOX_CHANGES.md`
+   and commit `variables.tf`: its defaults are the deployed values.
 
-`DATABASE_URL` in Railway should be a reference variable to the Postgres service, for example
-`${{Postgres.DATABASE_URL}}`, rather than a copied literal URL.
+`DATABASE_URL` comes from SSM through the task definition (`infra/aws/ecs.tf`).
 
 ### EOA-Owned Order Submission
 
