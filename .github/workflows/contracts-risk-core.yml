@@ -38,9 +38,9 @@ jobs:
       - run: for f in scripts/ops/*.sh; do bash -n "$f" || exit 1; done
       # OnchainBookTaker runs by DELEGATECALL in OnchainBook's storage: their layouts must match. Mirrors verify.sh.
       - run: bash scripts/check-book-layout.sh
-      - run: forge test -vvv
+      - run: forge test -vvv --no-match-path 'test/fork/*'   # the fork suites run once, in the next step
         env:
-          BASE_RPC_URL: ${{ secrets.BASE_RPC_URL }}   # every suite under test/fork/ needs it
+          BASE_RPC_URL: ${{ secrets.BASE_RPC_URL }}   # test/scripts/ProposerSelectors.t.sol forks too
 
       # These fork suites are the only assertions this repo makes about chain state it does not
       # control: the DFXM cash freeze, the market-1 inert batch, the unbacked-balance burn, the
@@ -58,11 +58,14 @@ jobs:
       - name: every fork suite must run, and none may skip
         env:
           BASE_RPC_URL: ${{ secrets.BASE_RPC_URL }}
+        # Two suites at a time: run all at once, and twice, they went over the RPC's rate limit (429) and kept main red.
         run: |
           expected=$(ls test/fork/*.t.sol | wc -l | tr -d ' ')
           echo "fork suites on disk: $expected"
-          out=$(forge test --match-path 'test/fork/*' -vv)
-          echo "$out"
+          status=0
+          out=$(forge test --match-path 'test/fork/*' -vvv --threads 2 2>&1) || status=$?
+          echo "$out"   # before failing: the log must say which suite broke
+          [ "$status" -eq 0 ] || exit "$status"
           grep -qE "Ran ${expected} test suites" <<<"$out" || {
             echo "::error::expected ${expected} fork suites to run; see the summary line above"
             exit 1
