@@ -21,7 +21,7 @@ const (
 )
 
 func TestTheQuoteEncodingIsCasts(t *testing.T) {
-	if got := encodeBookQuote(1, true, big.NewInt(bookDepthLot), 1_800_000_000); got != castQuoteBuyLot {
+	if got := encodeBookQuote(1, true, big.NewInt(1e15), 1_800_000_000); got != castQuoteBuyLot {
 		t.Fatalf("buy encoding\n got %s\nwant %s", got, castQuoteBuyLot)
 	}
 	if got := encodeBookQuote(1, false, big.NewInt(1e18), 1_800_000_000); got != castQuoteSellContract {
@@ -30,11 +30,12 @@ func TestTheQuoteEncodingIsCasts(t *testing.T) {
 }
 
 // fakeBookChain answers nextMarketId and markets(id) per book from `series` (book -> its markets' {future, subId}, in
-// id order; every market enabled unless `disabled[book][id]`), and quote() with a flat fill, recording the market id
+// id order; every market enabled unless `disabled[book][id]`; lotSize 1e15 unless `lots[book][id]`), and quote() with a flat fill, recording the market id
 // each quote asked for.
 type fakeBookChain struct {
 	series       map[string][][2]string
 	disabled     map[string]map[int64]bool
+	lots         map[string]map[int64]*big.Int
 	calls        int
 	quoteMarkets []uint64
 	quoteBooks   []string
@@ -54,8 +55,13 @@ func (f *fakeBookChain) ethCall(_ context.Context, book string, data string) (st
 		if f.disabled[book][id.Int64()] {
 			enabled = 0
 		}
+		lot := big.NewInt(1e15)
+		if l, ok := f.lots[book][id.Int64()]; ok {
+			lot = l
+		}
 		return "0x" + strings.Repeat("0", 24) + strings.TrimPrefix(s[0], "0x") + strings.Repeat("0", 64) +
-			fmt.Sprintf("%064x", subID) + strings.Repeat("0", 64*9) + fmt.Sprintf("%064x", enabled), nil
+			fmt.Sprintf("%064x", subID) + strings.Repeat("0", 64*4) + fmt.Sprintf("%064x", lot) + strings.Repeat("0", 64*4) +
+			fmt.Sprintf("%064x", enabled), nil
 	}
 	// quote: fill the asked amount at 0.000688 with a 1.03 fee
 	market, _ := new(big.Int).SetString(data[2+8+64:2+8+64*2], 16)
@@ -85,8 +91,11 @@ func TestDepthFindsTheSeriesBookAndQuotesTheLadder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if depth.Book != testCngnBook || depth.MarketID != 1 || len(depth.Bids) != len(bookDepthLadder) || len(depth.Asks) != len(bookDepthLadder) {
+	if depth.Book != testCngnBook || depth.MarketID != 1 || len(depth.Bids) != 8 || len(depth.Asks) != 8 {
 		t.Fatalf("%+v", depth)
+	}
+	if depth.Asks[0].Contracts != "0.001" || depth.Bids[0].Contracts != "0.001" {
+		t.Fatalf("first rung is not the lot: %+v", depth.Asks[0])
 	}
 	if depth.Asks[4].Contracts != "1" || depth.Asks[4].Filled != "1" || depth.Asks[4].AvgPrice != "0.000688" || depth.Asks[4].Fee != "1.03" {
 		t.Fatalf("one contract: %+v", depth.Asks[4])
@@ -181,5 +190,44 @@ func TestDepthRefusesASeriesOpenOnTwoBooks(t *testing.T) {
 	_, err := svc.depth(context.Background(), instruments.Metadata{Symbol: "EURC-31DEC26", AssetAddress: eurcFuture, SubID: eurc31Dec26})
 	if !errors.Is(err, errSeriesOnTwoBooks) {
 		t.Fatalf("two enabled markets: %v", err)
+	}
+}
+
+// Each market's ladder starts at its own lot and keeps only larger sizes that are whole lots: the lot rung is the
+// best price, and a rung that fills short means the curve ran out, not that the book rounded the size down.
+func TestTheLadderStartsAtTheMarketsLot(t *testing.T) {
+	for _, c := range []struct {
+		lot  int64
+		want string
+	}{
+		{1e15, "0.001 0.1 0.25 0.5 1 2 5 10"}, // cNGN, EURC
+		{1e16, "0.01 0.1 0.25 0.5 1 2 5 10"},  // MXNB-31MAR27, market 5
+		{1e17, "0.1 0.5 1 2 5 10"},            // MXNB-31DEC26: 0.25 is not whole lots
+		{3e17, "0.3"},                         // no size above is a multiple: the lot alone
+	} {
+		var got []string
+		for _, amount := range bookDepthLadder(big.NewInt(c.lot)) {
+			got = append(got, bookWeiToDecimal(amount))
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Fatalf("lot %d: %v, want %s", c.lot, got, c.want)
+		}
+	}
+}
+
+// The depth of a market with a 10 MXNB lot (1e16) quotes 0.01 contract first, read from markets(id)'s lotSize.
+func TestDepthQuotesTheMarketsOwnLotFirst(t *testing.T) {
+	chain := &fakeBookChain{
+		series: map[string][][2]string{testEurcBook: {{eurcFuture, eurc31Dec26}}},
+		lots:   map[string]map[int64]*big.Int{testEurcBook: {1: big.NewInt(1e16)}},
+	}
+	svc := newBookDepthService(chain, []string{testEurcBook})
+	svc.now = func() time.Time { return time.Unix(1_795_100_000, 0) }
+	depth, err := svc.depth(context.Background(), instruments.Metadata{Symbol: "EURC-31DEC26", AssetAddress: eurcFuture, SubID: eurc31Dec26})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(depth.Asks) != 8 || depth.Asks[0].Contracts != "0.01" || depth.Asks[0].Filled != "0.01" || depth.Bids[0].Contracts != "0.01" {
+		t.Fatalf("%+v", depth.Asks)
 	}
 }

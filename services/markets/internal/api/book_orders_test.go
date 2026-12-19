@@ -170,7 +170,7 @@ func TestBookOrdersAndRestingDepth(t *testing.T) {
 	if b := bids[1].(map[string]any); b["price"] != "1.0995" || b["contracts"] != "0.3" {
 		t.Fatalf("second bid %v", b)
 	}
-	if len(depth["asks"].([]any)) != len(bookDepthLadder) {
+	if len(depth["asks"].([]any)) != len(bookDepthSizes)+1 {
 		t.Fatalf("the ladder is still there: %v", depth["asks"])
 	}
 

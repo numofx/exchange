@@ -24,16 +24,34 @@ const (
 	// nextMarketId(), from `cast sig`: a book's markets are 1 .. nextMarketId-1, one series each.
 	selectorBookNextMarketID = "406ef2ef"
 	bookDepthCacheTTL        = 5 * time.Second
-	// One lot (0.001 contract): the best price each side.
-	bookDepthLot = 1_000_000_000_000_000
 )
 
-// bookDepthLadder is what /book-depth quotes each side, in contracts: a trader sees the average price for each size.
-var bookDepthLadder = []string{"0.001", "0.1", "0.25", "0.5", "1", "2", "5", "10"}
+// bookDepthSizes are the sizes /book-depth quotes each side after the market's one lot (its best price), in
+// contracts: a trader sees the average price for each size. A size at or below the lot, or not a whole number of
+// lots, is left out (the book rounds an amount down to whole lots), so a rung that fills short means the curve ran
+// out. Lots: 0.001 contract on cNGN and EURC, 0.1 on MXNB-31DEC26, 0.01 on MXNB-31MAR27 (market 5).
+var bookDepthSizes = []string{"0.1", "0.25", "0.5", "1", "2", "5", "10"}
+
+// bookDepthLadder is the rungs quoted on a market with this lot (position units): the lot, then every size in
+// bookDepthSizes above it that is whole lots.
+func bookDepthLadder(lot *big.Int) []*big.Int {
+	ladder := []*big.Int{lot}
+	for _, size := range bookDepthSizes {
+		amount, ok := contractsToUnits(size)
+		if !ok {
+			panic("bad book depth size " + size)
+		}
+		if amount.Cmp(lot) > 0 && new(big.Int).Mod(amount, lot).Sign() == 0 {
+			ladder = append(ladder, amount)
+		}
+	}
+	return ladder
+}
 
 type bookDepthLevel struct {
 	Contracts string `json:"contracts"`
-	// Filled is how much of Contracts the book fills now, in contracts; less than Contracts when the curve runs out.
+	// Filled is how much of Contracts the book fills now, in contracts; less than Contracts when the curve runs out
+	// (every rung is whole lots).
 	Filled   string `json:"filled"`
 	AvgPrice string `json:"avg_price,omitempty"`
 	Fee      string `json:"fee,omitempty"`
@@ -62,7 +80,8 @@ type bookDepthService struct {
 	now   func() time.Time
 
 	mu      sync.Mutex
-	series  map[bookMarket]string // (book, market) -> "future:subId", read once: a market never changes series
+	series  map[bookMarket]string   // (book, market) -> "future:subId", read once: a market never changes series
+	lots    map[bookMarket]*big.Int // (book, market) -> lotSize, read with the series: fixed at createMarket
 	cache   map[string]bookDepthResponse
 	cacheAt map[string]time.Time
 }
@@ -71,7 +90,8 @@ func newBookDepthService(chain bookChain, books []string) *bookDepthService {
 	if chain == nil || len(books) == 0 {
 		return nil
 	}
-	return &bookDepthService{chain: chain, books: books, now: time.Now, series: map[bookMarket]string{}, cache: map[string]bookDepthResponse{},
+	return &bookDepthService{chain: chain, books: books, now: time.Now, series: map[bookMarket]string{},
+		lots: map[bookMarket]*big.Int{}, cache: map[string]bookDepthResponse{},
 		cacheAt: map[string]time.Time{}}
 }
 
@@ -135,11 +155,12 @@ func (svc *bookDepthService) depth(ctx context.Context, market instruments.Metad
 	book := found.book
 	deadline := svc.now().Unix() + 60
 	out := bookDepthResponse{Market: market.Symbol, Book: book, MarketID: int(found.market), ReadAt: svc.now().Unix()}
-	for _, size := range bookDepthLadder {
-		amount, ok := contractsToUnits(size)
-		if !ok {
-			return bookDepthResponse{}, fmt.Errorf("bad ladder size %s", size)
-		}
+	lot, err := svc.lotOf(ctx, found)
+	if err != nil {
+		return bookDepthResponse{}, err
+	}
+	for _, amount := range bookDepthLadder(lot) {
+		size := bookWeiToDecimal(amount)
 		for _, isBuy := range []bool{true, false} {
 			level, err := svc.quote(ctx, found, isBuy, amount, deadline)
 			if err != nil {
@@ -244,13 +265,9 @@ func (svc *bookDepthService) scan(ctx context.Context) error {
 			if known {
 				continue
 			}
-			series, err := svc.readSeries(ctx, at)
-			if err != nil {
+			if _, err := svc.readMarket(ctx, at); err != nil {
 				return err
 			}
-			svc.mu.Lock()
-			svc.series[at] = series
-			svc.mu.Unlock()
 		}
 	}
 	return nil
@@ -264,14 +281,20 @@ func (svc *bookDepthService) seriesOf(ctx context.Context, at bookMarket) (strin
 	if known {
 		return series, nil
 	}
-	series, err := svc.readSeries(ctx, at)
-	if err != nil {
-		return "", err
-	}
+	read, err := svc.readMarket(ctx, at)
+	return read.series, err
+}
+
+// lotOf is a book market's lotSize, read once with its series.
+func (svc *bookDepthService) lotOf(ctx context.Context, at bookMarket) (*big.Int, error) {
 	svc.mu.Lock()
-	svc.series[at] = series
+	lot, known := svc.lots[at]
 	svc.mu.Unlock()
-	return series, nil
+	if known {
+		return lot, nil
+	}
+	read, err := svc.readMarket(ctx, at)
+	return read.lot, err
 }
 
 // readEnabled reads markets(id).enabled, the struct's last word (OnchainBook.Market, word 12).
@@ -287,17 +310,32 @@ func (svc *bookDepthService) readEnabled(ctx context.Context, at bookMarket) (bo
 	return strings.TrimLeft(raw[12*64:13*64], "0") != "", nil
 }
 
-func (svc *bookDepthService) readSeries(ctx context.Context, at bookMarket) (string, error) {
+// marketRead is what never changes on a book market: the series it trades and its lot.
+type marketRead struct {
+	series string
+	lot    *big.Int
+}
+
+// readMarket reads markets(id)'s series (future, word 0; subId, word 2) and lotSize (word 7), and keeps both.
+func (svc *bookDepthService) readMarket(ctx context.Context, at bookMarket) (marketRead, error) {
 	result, err := svc.chain.ethCall(ctx, at.book, "0x"+selectorBookMarkets+fmt.Sprintf("%064x", at.market))
 	if err != nil {
-		return "", fmt.Errorf("read %s markets(%d): %w", at.book, at.market, err)
+		return marketRead{}, fmt.Errorf("read %s markets(%d): %w", at.book, at.market, err)
 	}
 	raw := strings.TrimPrefix(result, "0x")
-	if len(raw) < 3*64 {
-		return "", fmt.Errorf("read %s markets(%d): short result", at.book, at.market)
+	if len(raw) < 8*64 {
+		return marketRead{}, fmt.Errorf("read %s markets(%d): short result", at.book, at.market)
 	}
 	subID, _ := new(big.Int).SetString(raw[2*64:3*64], 16)
-	return strings.ToLower("0x"+raw[24:64]) + ":" + subID.String(), nil
+	lot, _ := new(big.Int).SetString(raw[7*64:8*64], 16)
+	if lot.Sign() == 0 {
+		return marketRead{}, fmt.Errorf("read %s markets(%d): zero lotSize", at.book, at.market)
+	}
+	read := marketRead{series: strings.ToLower("0x"+raw[24:64]) + ":" + subID.String(), lot: lot}
+	svc.mu.Lock()
+	svc.series[at], svc.lots[at] = read.series, read.lot
+	svc.mu.Unlock()
+	return read, nil
 }
 
 func (svc *bookDepthService) quote(ctx context.Context, at bookMarket, isBuy bool, amount *big.Int, deadline int64) (bookDepthLevel, error) {
