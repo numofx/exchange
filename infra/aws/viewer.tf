@@ -4,7 +4,8 @@
 #
 # One task, seven containers on localhost: NATS, four sources (AEROCL, BAIBAI, LUNO, DAYA), the markouts service and
 # LiveViewer. Every container is essential, so a source that exits (Monte's recorders exit when a connection ends)
-# restarts the task. Nothing in it holds a key or writes to the exchange: the sources read public APIs and Base, and the
+# restarts the task. The Bybit P2P sampler is the exception, an eighth container that is not essential and restarts on its
+# own (var.viewer_p2p_enabled, off until the image has it). Nothing in it holds a key or writes to the exchange: the sources read public APIs and Base, and the
 # viewer runs --read-only. Daya is polled by two containers from one address, at 3 s each: 40 of its 100 a minute.
 #
 # RPC: publicnode, not the SolidRPC secret. The vault poller alone is ~86k calls a day, past SolidRPC's 10k/day free
@@ -39,8 +40,19 @@ variable "desired_count_viewer" {
   }
 }
 
+variable "viewer_p2p_enabled" {
+  description = <<-EOT
+    Run bybit_p2p_poller in the viewer task: Bybit's USDT/NGN P2P ads beside the vault's quotes, once a minute, into its log group.
+    Turn on only in the same apply as, or after, an image_viewer that contains /usr/local/bin/bybit_p2p_poller
+    (numofx/viewer c023eecb or later). 49c25a51 does not.
+  EOT
+  type        = bool
+  default     = false
+}
+
 locals {
   viewer_enabled = var.image_viewer != ""
+  viewer_p2p     = local.viewer_enabled && var.viewer_p2p_enabled
   viewer_rpc_url = "https://base-rpc.publicnode.com"
   viewer_logs    = ["viewer-nats", "viewer-aerocl", "viewer-baibai", "viewer-luno", "viewer-daya", "viewer", "viewer-markouts"]
 }
@@ -176,6 +188,39 @@ resource "aws_cloudwatch_log_group" "viewer" {
   retention_in_days = 14
 }
 
+# The P2P samples: the sampler prints each as one JSON line, and this log group is the only copy that lasts. Bybit keeps no
+# history of its ads, so a lost sample cannot be fetched again, and the files it also writes go with the task's disk.
+# About 2 KB a minute, 3 MB a day. Samples expire after 400 days: export them before then to keep them longer.
+# Not behind viewer_p2p_enabled: turning the sampler off must not propose deleting what it recorded.
+resource "aws_cloudwatch_log_group" "viewer_p2p" {
+  name              = "/ecs/${var.name}/viewer-bybit-p2p"
+  retention_in_days = 400
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+locals {
+  # Not essential, so Bybit or the sampler failing never restarts the viewer; restartPolicy brings it back instead.
+  viewer_p2p_containers = [for g in [aws_cloudwatch_log_group.viewer_p2p] : {
+    name          = "bybit-p2p"
+    image         = var.image_viewer
+    essential     = false
+    restartPolicy = { enabled = true, restartAttemptPeriod = 60 }
+    entryPoint    = ["/usr/local/bin/bybit_p2p_poller"]
+    environment   = [{ name = "BASE_RPC_URL", value = local.viewer_rpc_url }]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        "awslogs-group"         = g.name
+        "awslogs-region"        = var.region
+        "awslogs-stream-prefix" = "ecs"
+      }
+    }
+  } if local.viewer_p2p]
+}
+
 locals {
   viewer_log = { for k, g in aws_cloudwatch_log_group.viewer : k => {
     logDriver = "awslogs"
@@ -204,7 +249,7 @@ resource "aws_ecs_task_definition" "viewer" {
     cpu_architecture        = "ARM64"
   }
 
-  container_definitions = jsonencode([
+  container_definitions = jsonencode(concat([
     {
       name             = "nats"
       image            = "public.ecr.aws/docker/library/nats:2.10-alpine"
@@ -280,7 +325,7 @@ resource "aws_ecs_task_definition" "viewer" {
       portMappings     = [{ containerPort = 8787, protocol = "tcp" }]
       logConfiguration = local.viewer_log["viewer"]
     },
-  ])
+  ], local.viewer_p2p_containers))
 }
 
 resource "aws_ecs_service" "viewer" {
