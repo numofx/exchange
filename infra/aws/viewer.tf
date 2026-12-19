@@ -2,14 +2,15 @@
 # vault's quotes, Luno USDT/NGN and the Aerodrome cNGN pools on Base. Owner's decision 2026-12-11: public, read-only,
 # on this stack's ALB.
 #
-# One task, seven containers on localhost: NATS, four sources (AEROCL, BAIBAI, LUNO, DAYA), the markouts service and
-# LiveViewer. Every container is essential, so a source that exits (Monte's recorders exit when a connection ends)
-# restarts the task. The Bybit P2P sampler is the exception, an eighth container that is not essential and restarts on its
-# own (var.viewer_p2p_enabled, off until the image has it). Nothing in it holds a key or writes to the exchange: the sources read public APIs and Base, and the
+# One task, eight containers on localhost: NATS, four sources (AEROCL, BAIBAI, LUNO, DAYA), the Bybit P2P sampler
+# (var.viewer_p2p_enabled), the markouts service and LiveViewer. An essential one that exits (Monte's recorders exit when a
+# connection ends) restarts the task. AEROCL and the P2P sampler are not essential and restart on their own. Nothing in it
+# holds a key or writes to the exchange: the sources read public APIs and Base, and the
 # viewer runs --read-only. Daya is polled by two containers from one address, at 3 s each: 40 of its 100 a minute.
 #
 # RPC: publicnode, not the SolidRPC secret. The vault poller alone is ~86k calls a day, past SolidRPC's 10k/day free
-# quota that took the app down on 2026-12-08. publicnode rate-limits AEROCL's startup read (~3 min) and nothing else.
+# quota that took the app down on 2026-12-08. publicnode rate-limits AEROCL's and markouts' startup
+# reads, which compete: see the aerocl container.
 #
 # TLS: its own ACM cert, attached to the existing listener beside api.numofx.com's. DNS is on Vercel: the validation
 # record and the viewer CNAME are added there by hand (outputs below). Done 2026-12-11 with `vercel dns add`:
@@ -20,9 +21,9 @@
 variable "image_viewer" {
   description = "The viewer image (numofx/viewer viewer/Dockerfile, ARM64), by git SHA. Empty creates nothing here."
   type        = string
-  # numofx/viewer at 49c25a51 (2026-12-17): /markouts hourly checks panel (each hour's fills and the vault's holdings at
-  # its end). Rollback: d507a8622303.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/viewer:49c25a51786b"
+  # numofx/viewer at 3709ecea (2026-12-19): adds bybit_p2p_poller. Rollback: 49c25a51786b, which lacks it, so set
+  # viewer_p2p_enabled = false with it.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/viewer:3709eceac79f"
 }
 
 variable "viewer_domain" {
@@ -47,7 +48,7 @@ variable "viewer_p2p_enabled" {
     (numofx/viewer c023eecb or later). 49c25a51 does not.
   EOT
   type        = bool
-  default     = false
+  default     = true
 }
 
 locals {
@@ -258,11 +259,15 @@ resource "aws_ecs_task_definition" "viewer" {
       logConfiguration = local.viewer_log["viewer-nats"]
     },
     {
-      name       = "aerocl"
-      image      = var.image_viewer
-      essential  = true
-      entryPoint = ["/usr/local/bin/aerocl_recorder"]
-      dependsOn  = local.viewer_after_nats
+      name  = "aerocl"
+      image = var.image_viewer
+      # Not essential since 2026-12-19: markouts re-reads the vault's history from the same public RPC at every start, aerocl
+      # was refused (HTTP 429) until it gave up after about 65s, and the task restart began it all again, every 3 minutes.
+      # restartPolicy only restarts a container that ran for its whole period (60s is the minimum).
+      essential     = false
+      restartPolicy = { enabled = true, restartAttemptPeriod = 60 }
+      entryPoint    = ["/usr/local/bin/aerocl_recorder"]
+      dependsOn     = local.viewer_after_nats
       environment = concat(local.viewer_nats_env, [
         { name = "BASE_RPC_URL", value = local.viewer_rpc_url },
         { name = "MARKET_DATA_ROOT", value = "/data/market_data" },
