@@ -5,6 +5,29 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-19 ~11:11 UTC: mxnb-book --series 31mar27 landed: book market 5 created, disabled (runsheet S1; vault)
+
+Owner approved, 2026-12-19 (`docs/mxnb-31mar27-market5-runsheet.md`; S0, rfq-app `e8c1471`, deployed 2026-12-18).
+
+- **Worktree** `/home/ec2-user/exchange-mxnb-ops` moved to `7b469e06` (detached; no local changes before). Dry run on
+  the box: 5 gates passed, digests identical to the laptop's. The box's `--self-test` stops at `abi_selectors`
+  (`out/` missing: no `forge build` in that worktree); it passed on the laptop at the same commit.
+- **Transient unit** `numo-mxnb-book-m5` (`systemd-run --uid=ec2-user`, absolute paths: a relative ExecStart is
+  refused) ran `run-with-ssm-mark.sh propose_mxnb_future_batch.py mxnb-book --series 31mar27 --propose`; it exited
+  `done` and is gone.
+
+  | # | Action | MPCVault | Tx |
+  |---|---|---|---|
+  | 0 | `createMarket(future, 1806508800, engineV2, 0, 1e11, 1e16)`, giving market 5 | `2add33be-…` | `0x33ba2012…6a4d` |
+  | 1 | `setMarketParams(5, 5 bps, 1, 3600, 10, false)` | `2742a866-…` | `0xa72f4e1f…9b62` |
+  | 2 | `setSelfPricedTtlCap(5, 60)` | `58a61763-…` | `0x92b0a921…8e0b` |
+  | 3 | `setOrderParams(5, 20, 1000)` | `edbfbd18-…` | `0xbb406302…a812` |
+
+- **Read back:** `nextMarketId` 6; market 5 is the MXNB future on subId 1806508800, engine v2, tick 1e11, lot 1e16,
+  5 bps, max age 1, max TTL 3600, 10 makers, **disabled**; `orderParams(5)` 20 / 1000; `maxSelfPricedTtl(5)` 60.
+  Market 4 unchanged and enabled. `mxnb-book-switch` dry run: custody, replaced, index pass; makers fails (0 on 5)
+  until S3 moves #78's maker there.
+
 ## 2026-12-17 ~08:45 UTC: mxnb-book-enable --series 31mar27 landed: MXNB-31MAR27 open on book market 4 (vault)
 
 Owner approved, 2026-12-17.
