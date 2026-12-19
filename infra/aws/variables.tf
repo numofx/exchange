@@ -142,7 +142,9 @@ variable "image_execution" {
   # custodian call that landed had answered 500), with RPC_URL on SolidRPC as above. Rollback is 7bbdebd6bb9b.
   # 2026-12-01: main 5026bac8 (a reduce-only FillOrKill act, a held stop, may run to 120 days). Rollback is
   # b2438c1868f0, in one apply.
-  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/execution:5026bac883ae"
+  # 2026-12-19: main 31549813 (the canary's whitelist scan on RPC_URL from a checkpoint: publicnode refuses archive
+  # getLogs, so the backing and issuer checks had not run since 2026-12-16 09:17). Rollback is 5026bac883ae.
+  default = "957261948743.dkr.ecr.us-east-1.amazonaws.com/numo-exchange/execution:31549813f4b9"
 }
 
 variable "secret_backend" {
