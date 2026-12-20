@@ -5,6 +5,30 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-20 21:46–21:50 UTC: cNGN v3 future deployed and cngn3-setup landed: engine market 4 (runsheet steps 1–2; vault)
+
+- **Deployed** (laptop, owner from `jason` 0x971C…2e9c, nonces 96–104, from block 73,059,727, `71fb9195`): FutureAsset
+  `0xF3C4…867b`, cNGN-31MAR27 (subId 1806501600) and cNGN-31DEC26 v3 (subId 1798736400, 17:00 UTC), carry 12.65%.
+  The nine transactions are in `DEPLOYER_AUDITED_TXS.json`.
+- **New worktree** `/home/ec2-user/exchange-cngn-v3-ops` (ec2-user, `git worktree add --detach` from `exchange-ops`
+  after `git fetch`, at `71fb9195`). `exchange-ops`' own checkout not moved. Dry run on the box (SSM `7563efc4-…`): 5
+  gates passed, digests identical to the laptop's.
+- **Proposed** as transient unit `numo-cngn3-setup` (`systemd-run --uid=ec2-user`, `run-with-ssm-mark.sh
+  propose_cngn_future_v3_batch.py cngn3-setup --propose`, SSM `ead83025-…`), approved by the owner one at a time;
+  the unit exited after `cngn3-setup: done.`:
+
+  | # | Action | MPCVault | Tx |
+  |---|---|---|---|
+  | 0 | future `acceptOwnership()` | `f4b135fc-…` | `0x00a6f6f2…f16e` |
+  | 1 | `createMarket("NGN-V3")`, market 4 | `514955be-…` | `0xaadb6c53…f450` |
+  | 2 | `setOraclesForMarket(4, cngnIndex, 0, 0)` | `55e077df-…` | `0x3361f4b3…3599` |
+  | 3 | `whitelistAsset(future, 4, Future)`, cap 0 | `4145edd5-…` | `0x606a8dcb…38cc` |
+  | 4 | `setFutureMarginRequirements(4, 0.15, 0.25)` | `11e3bb67-…` | `0x6e307c9c…0f3c` |
+
+- **Read back:** future `owner()` is the vault, engine `lastMarketId()` 4, the proposer reports every action landed.
+  `cngn3-enable` refuses on `marks` only (no keeper yet), as intended.
+- **Undo:** nothing to undo while the cap is 0: nobody can hold the future.
+
 ## 2026-12-19 13:09 UTC: markets 04861a5a, /book-depth's first rung is each market's own lot (ECS)
 
 - **Why.** The first rung was 0.001 contract on every market. On MXNB (lot 0.1 on market 3, 0.01 on market 5) the
