@@ -5,6 +5,22 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-20: cNGN v3 wallets created, not funded (runsheet step 4; SSM)
+
+- **Created** from the laptop, SecureString (`alias/aws/ssm`, `--no-overwrite`), each read back to its address; no key
+  printed or left on disk:
+
+  | Parameter | Address | Used by |
+  |---|---|---|
+  | `/numo/feeds/forward_relayer_key_v3_cngn_31mar27` | `0x0ec9E81ddD578dd8F7b9eEFaea854B6b5be35dBF` | keeper cNGN-31MAR27 |
+  | `/numo/feeds/forward_relayer_key_v3_cngn_31dec26` | `0x54598B04aE83Cd65c99C74470dfe4C2a1D55876E` | keeper cNGN-31DEC26 v3 |
+  | `/numo/exchange/mm_book_cngn_v3_31mar27_private_key` | `0xB3EDFaa2E841D120E268433EcBcA0FfA94D4fb3c` | maker cNGN-31MAR27 |
+  | `/numo/exchange/mm_book_cngn_v3_31dec26_private_key` | `0xA35cf9760b4f2F708E764944b36f77F234c297C3` | maker cNGN-31DEC26 v3 |
+
+- The box role (`numo-feed-publisher-profile`) reads `/numo/feeds/*`; the makers' keys reach ECS through
+  `cngn-future-v3.tf`. Each goes into `check_signer_balance.py` `WALLETS` the day it is funded.
+- **Undo:** `aws ssm delete-parameter --name <parameter>` once its wallet is empty.
+
 ## 2026-12-20 21:46–21:50 UTC: cNGN v3 future deployed and cngn3-setup landed: engine market 4 (runsheet steps 1–2; vault)
 
 - **Deployed** (laptop, owner from `jason` 0x971C…2e9c, nonces 96–104, from block 73,059,727, `71fb9195`): FutureAsset
