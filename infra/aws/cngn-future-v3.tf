@@ -1,13 +1,14 @@
 # cNGN futures on the v3 FutureAsset (risk-core deploy-cngn-future-v3.s.sol, docs/cngn-future-v3-runsheet.md): the
-# /markets listing and one OnchainBook maker a series. PREPARED 2026-12-20: the future is not deployed and every switch
-# below is off, so this file plans nothing. Each is set by its own run-sheet step.
+# /markets listing and one OnchainBook maker a series. Deployed 2026-12-20 (0xF3C4…867b); every switch below is still
+# off, so this file plans nothing. Each is set by its own run-sheet step. Only cNGN-31MAR27 is here: December v3 is
+# deployed but never booked, made or listed (owner's decision 2026-12-20; v2's cNGN-31DEC26 trades that day).
 #
 # MAKERS. As market-maker-book-cngn.tf's (#60): self-priced, the same cngn-rate sidecar (200 bps compares it with the
 # INDEX, not the forward, so March's ~3% discount does not count against it), the same image. Each has its own wallet,
 # account, service and logs: two makers on one key collide on nonces. #60 keeps quoting v2 to its 31 December cutoff.
 #
-# SIZE. March quotes half of #60's curve, 1,505 lots (~$1,000) a side, so one take can move the live 1-contract hedge;
-# December a quarter, 753 lots. At 25% initial margin the position caps need ~$830 and ~$415: fund ~$1,350 and ~$700.
+# SIZE. March quotes half of #60's curve, 1,505 lots (~$1,000) a side, so one take can move the live 1-contract hedge.
+# At 25% initial margin its 5-contract position cap needs ~$830: fund ~$1,350.
 
 variable "cngn_v3_future_address" {
   description = "The v3 cNGN future (CNGN_FUTURE_V3.json .future). Empty until it is deployed: lists and quotes nothing."
@@ -42,21 +43,12 @@ variable "cngn_v3_series" {
       curve            = "58@0,69@34,83@69,100@103,120@137,144@172,173@206,208@240,250@275,300@309"
       max_position     = 5000
     }
-    "31dec26" = {
-      # Not "cNGN-31DEC26": v2's series has that symbol, and markets-service refuses to start on two series with one.
-      symbol           = "cNGN-31DEC26-V3"
-      expiry           = 1798736400 # Thu 2026-12-31 17:00 UTC, last trade 16:30
-      book_market_id   = ""
-      maker_account_id = ""
-      maker_dry_run    = true
-      listed           = false
-      curve            = "29@0,35@34,42@69,50@103,60@137,72@172,86@206,104@240,125@275,150@309"
-      max_position     = 2500
-    }
   }
   validation {
-    condition     = toset(keys(var.cngn_v3_series)) == toset(["31mar27", "31dec26"])
-    error_message = "cngn_v3_series is keyed 31mar27 and 31dec26: a series is turned on by its fields, not added here."
+    # 31dec26 is deployed but never booked, made or listed (owner's decision 2026-12-20; v2's cNGN-31DEC26 trades that
+    # day): its keeper alone runs, on the ops box. propose_cngn_future_v3_batch.py BOOKED says the same.
+    condition     = toset(keys(var.cngn_v3_series)) == toset(["31mar27"])
+    error_message = "cngn_v3_series is keyed 31mar27 only: a series is turned on by its fields, not added here."
   }
   validation {
     condition     = alltrue([for s in var.cngn_v3_series : !s.listed || var.cngn_v3_future_address != ""])
@@ -75,7 +67,7 @@ variable "cngn_v3_series" {
 variable "desired_count_market_maker_book_cngn_v3" {
   description = "Replicas of each v3 cNGN book maker: one or zero. Operator-local in counts.auto.tfvars."
   type        = map(number)
-  default     = { "31mar27" = 0, "31dec26" = 0 }
+  default     = { "31mar27" = 0 }
   validation {
     condition     = alltrue([for n in values(var.desired_count_market_maker_book_cngn_v3) : n == 0 || n == 1])
     error_message = "One OnchainBook maker per account."
@@ -89,7 +81,7 @@ locals {
   # Every series /markets and the matcher list: future_series, then the v3 cNGN ones once listed.
   all_future_series = concat(
     [for s in var.future_series : { for k, v in s : k => v if v != null }],
-    [for k in ["31mar27", "31dec26"] : {
+    [for k in keys(var.cngn_v3_series) : {
       asset_address   = var.cngn_v3_future_address
       expiry          = var.cngn_v3_series[k].expiry
       manager_address = "0x0705219a1594d5Fc5dC2573da4082cAf3e1B0950"

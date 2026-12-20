@@ -8,7 +8,7 @@ the first three batches' files:
                      setFutureMarginRequirements(4, 15%, 25%). Opens nothing.
   cngn3-enable       the future on the TradeModule, then its cap (30 contracts, both sides and both series together).
   cngn3-book         each deployed series on the v3 book: createMarket, params (disabled), self-priced TTL cap, order params.
-Built here, one series at a time (--series 31mar27 or 31dec26):
+Built here, one series at a time (--series 31mar27; 31dec26 is deployed but not booked, see BOOKED):
   cngn3-maker        setMakerAllowed(--maker-owner, true): the series' own new maker wallet.
   cngn3-book-enable  setMarketParams(N, ..., true). Opens the series.
 
@@ -59,6 +59,16 @@ BOOK_PARAMS = {"bookTick": 10**10, "bookLot": 10**15, "bookTakerFee": 15 * 10**1
                "bookMaxTtl": 3600, "bookMaxMakers": 10, "bookSelfPricedTtlCap": 60, "bookMinLots": 20,
                "bookMaxOrders": 1000}
 EXPIRY = {"31mar27": 1806501600, "31dec26": 1798736400}
+# The series that go on the book. Owner's decision 2026-12-20: December v3 is deployed and its keeper runs (marks, the
+# fixing, the settlement), but it is never booked, made or listed: v2's cNGN-31DEC26 already trades that day. Its keeper
+# is not optional: unsettled past its last trade it would hold activateIndexFeed to rescue-only for the whole future.
+# The book file keeps both series' actions (as deployed, checked whole); only these are proposed.
+BOOKED = ("31mar27",)
+
+
+def booked_indices(d: dict) -> list[int]:
+  """Positions in the book batch (four actions a series, in deployment order) of the booked series."""
+  return [4 * i + j for i, k in enumerate(d["series"]) if k in BOOKED for j in range(4)]
 INDEX_MIN, INDEX_MAX = 3 * 10**14, 15 * 10**14  # USD per NGN
 OTHER_MAKERS = {"0x7b96cFc1C909318Ed55F50ABD7D2EFC52f1eBE4d": "#60's, the v2 cNGN maker",
                 "0x3448ac0A3283951A2AFD5B3A582329ECA43CB47B": "the MM wallet (EURC maker)",
@@ -287,7 +297,7 @@ def gate_list(chain: Chain, batch: str, d: dict, vault: str, stack: dict, s: dic
   book_owned = owner_of(chain, b).lower() == vault.lower()
   if batch == BOOK:
     opened, nxt = landed(chain, ENABLE, d, vault), chain.word(b, selector("nextMarketId"))
-    ours = {one["bookMarketId"]: one for one in d["series"].values()}
+    ours = {one["bookMarketId"]: one for k, one in d["series"].items() if k in BOOKED}
     created = {n: n < nxt and is_series(mx.book_market(chain, d, n), d, one) for n, one in ours.items()}
     elsewhere = [n for n in range(1, nxt) if n not in ours and mx.book_market(chain, d, n)[0] == int(d["future"], 16)]
     return [Gate("custody", book_owned and opened, ("the vault owns the book" if book_owned else "the vault does not own the book")
@@ -366,12 +376,21 @@ def self_test() -> int:
       continue
     raise AssertionError(f"{bad} was accepted")
   check_args(MAKER, "31mar27", "0x" + "77" * 20)
-  check_args(BOOK_ENABLE, "31dec26", None)
+  check_args(BOOK_ENABLE, "31mar27", None)
   directory = ROOT / "deployments" / "8453"
   if (directory / f"{NAME}.json").exists():
     live = load(directory)
     for batch, file in FILES.items():
       verify_actions(batch, live, json.loads((directory / file).read_text()))
+  assert booked_indices(d) == [0, 1, 2, 3] and booked_indices(sample(dec=False)) == [0, 1, 2, 3]
+  assert expected_actions(BOOK, d)[booked_indices(d)[0]][1][74:138] == word_uint(EXPIRY["31mar27"]), "only March is booked"
+  for batch in PER_SERIES:
+    try:
+      check_args(batch, "31dec26", "0x" + "77" * 20 if batch == MAKER else None)
+      raise AssertionError(f"{batch} --series 31dec26 must be refused")
+    except SystemExit as exc:
+      assert "not booked" in str(exc), exc
+  check_args(MAKER, "31mar27", "0x" + "77" * 20)
   print("cngn3 self-test ok")
   return 0
 
@@ -383,6 +402,8 @@ def self_test() -> int:
 def check_args(batch: str, series: str | None, maker: str | None) -> None:
   if (batch in PER_SERIES) != (series is not None):
     raise SystemExit(f"{batch} " + ("needs --series" if batch in PER_SERIES else "covers the whole deployment: no --series"))
+  if series is not None and series not in BOOKED:
+    raise SystemExit(f"{series} is deployed but not booked (BOOKED): its keeper settles it; nothing to make or open")
   if (batch == MAKER) != (maker is not None):
     raise SystemExit("--maker-owner goes with cngn3-maker, and only with it")
   if maker is not None and not re.fullmatch(r"0x[0-9a-fA-F]{40}", maker):
@@ -403,6 +424,9 @@ def run_batch(args, d: dict, stack: dict, chain: Chain, rpc_url: str, vault: str
   gates = lambda: gate_list(chain, args.batch, d, vault, stack, s, maker)  # noqa: E731
   passed = report(gates())
   holds = postconditions(chain, args.batch, d, vault, s, maker)
+  if args.batch == BOOK:
+    keep = booked_indices(d)
+    actions, holds = [actions[i] for i in keep], [holds[i] for i in keep]
   done = [h() for h in holds]
   print()
   for i, a in enumerate(actions):

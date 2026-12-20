@@ -1,4 +1,4 @@
-# cNGN futures on v3: deploy and services run-sheet (March and December)
+# cNGN futures on v3: deploy and services run-sheet (March traded; December keeper-only)
 
 Prepared 2026-12-20. **Step 1 done 2026-12-20:** FutureAsset `0xF3C43E126A007a735Bf4EA190bDaAD8709D8867b` (nonces
 96 to 104 from the deployer, block 73059727 onward, carry 12.65%), accepted by the vault. **Step 2 done 2026-12-20 21:50 UTC:** engine market 4
@@ -7,21 +7,22 @@ needs its own go-ahead, and what it changed goes in `scripts/ops/OPS_BOX_CHANGES
 
 | | March | December |
 |---|---|---|
-| Series key (`--series`, env file, terraform) | `31mar27` | `31dec26` |
-| Symbol on `/markets` | `cNGN-31MAR27` | `cNGN-31DEC26-V3` (v2 has `cNGN-31DEC26`; markets-service refuses two) |
+| Series key (`--series`, env file, terraform) | `31mar27` | `31dec26`: env file only |
+| Traded | yes: book, maker, listing | **no** (owner's decision 2026-12-20): v2's `cNGN-31DEC26` trades that day |
 | Expiry (= subId) | `1806501600`, Wed 2027-03-31 14:00 UTC | `1798736400`, Thu 2026-12-31 17:00 UTC |
 | Last trade / fixing window | 13:30 to 14:00 | 16:30 to 17:00 |
-| Book v3 market (if none is created first) | 6 | 7 |
-| Maker size a side, position cap, funding | 1,505 lots (~$1,000), 5 contracts, ~$1,350 | 753 lots (~$500), 2.5 contracts, ~$700 |
+| Book v3 market | 6 (if none is created first) | none |
+| Maker size a side, position cap, funding | 1,505 lots (~$1,000), 5 contracts, ~$1,350 | none |
+| Keeper relayer | `0x0ec9…5dBF`, ~0.02 ETH | `0x5459…876E`, ~0.01 ETH |
 
-Both are one FutureAsset on a new MarginEngine v2 market, 4 (`NGN-V3`), on the index and forward feed v2 uses.
+Both are one FutureAsset on MarginEngine v2 market 4 (`NGN-V3`), on the index and forward feed v2 uses.
 
-## Decide first
-
-- **December too?** It has 11 days from 2026-12-20. March only: `INCLUDE_DEC=false` at deploy, and skip every
-  `31dec26` line. The expiries are fixed at deploy. Under 3 days from December's expiry the script refuses it.
-- **Maker money.** ~$2,050 for both, either new USDC or from #60 ($2,701, long 0.905 contracts of v2). Taking it from #60
-  means cutting #60's curve and position cap first, as MXNB's split did: its cap of 10 contracts needs ~$1,660.
+**Why December still has a keeper.** Both expiries were fixed at deploy. An unsettled series past its last trade holds
+`activateIndexFeed` to rescue-only for the whole future, March included (`_checkFeedChangeIsARescue`; shown on a fork
+2026-12-20: allowed an hour before December's last trade, `FA_FeedChangeAfterLastTrade` ten minutes after). Its keeper
+marks it (which `cngn3-enable`'s gate needs), samples its fixing and settles it empty on 31 December. It needs no book
+market, maker or listing: `propose_cngn_future_v3_batch.py` (`BOOKED`), `cngn_v3_maker_setup.sh` and
+`cngn-future-v3.tf` each refuse December.
 
 ## Steps
 
@@ -30,19 +31,20 @@ Both are one FutureAsset on a new MarginEngine v2 market, 4 (`NGN-V3`), on the i
 | 1 | **Deploy.** `CARRY=<today's, 18 dp> USED_DEPLOYER=<deployer> forge script scripts/deploy-cngn-future-v3.s.sol --rpc-url $BASE_RPC_URL --sender <deployer>` to rehearse; add `--account <keystore> --broadcast --slow` to send. From `jason`, add its new transactions to `DEPLOYER_AUDITED_TXS.json` | owner | `CNGN_FUTURE_V3*.json` committed; `propose_cngn_future_v3_batch.py --self-test` passes on them |
 | 2 | `cngn3-setup --propose` (5 actions) | vault | engine market 4 lists the future |
 | 3 | **Env files.** Set `FUTURE_ASSET` in both `future-feeds-v3-cngn-*.env`; commit | — | the placeholder is gone |
-| 4 | **Keys.** Two relayers (`/numo/feeds/forward_relayer_key_v3_cngn_<key>`) and two maker wallets (`/numo/exchange/mm_book_cngn_v3_<key>_private_key`): new, SecureString, never printed. Fund each relayer ~0.005 ETH and each maker with its USDC and ~0.1 ETH (March) or ~0.02 ETH (December). Add all four to `check_signer_balance.py` `WALLETS` | owner | balances read back |
+| 4 | **Keys** (created 2026-12-20, `OPS_BOX_CHANGES.md`): two relayers (`/numo/feeds/forward_relayer_key_v3_cngn_<key>`) and March's maker (`/numo/exchange/mm_book_cngn_v3_31mar27_private_key`). Fund the relayers ~0.02 / ~0.01 ETH and the maker ~1,350 USDC and ~0.1 ETH. Each goes into `check_signer_balance.py` `WALLETS` the day it is funded | owner | balances read back |
 | 5 | **Keepers**, one a series (below), dry run, then live. The first mark lands at least an hour after the deploy (`minMarkInterval`) | box | `cngn3-enable` passes `marks` for both |
 | 6 | `cngn3-enable --propose` (2 actions). The `sm` gate counts v2's cap too: on 2026-12-20 both need ~$2,999 of the SecurityModule's $3,250 | vault | cap 30 contracts |
-| 7 | `cngn3-book --propose` (4 actions a series), then `cngn3-maker --series <key> --maker-owner <wallet> --propose` each | vault | markets set up, disabled |
-| 8 | **Maker accounts:** `SERIES=<key> MAKER_OWNER=<wallet> USDC_AMOUNT=<usdc> scripts/ops/cngn_v3_maker_setup.sh`, then `--send` | owner | prints the account id |
-| 9 | **Makers:** in `infra/aws/cngn-future-v3.tf` set `cngn_v3_future_address`, each `book_market_id` and `maker_account_id`; in `counts.auto.tfvars` `desired_count_market_maker_book_cngn_v3`. Apply as a dry run, read `preflight ok` and the mid, then `maker_dry_run = false` and apply. Redeploys execution-service (the canary gains the accounts) | ECS | each spline refreshes about every 50 s |
-| 10 | `cngn3-book-enable --series <key> --propose` each | vault | `markets(N).enabled` |
-| 11 | **App first, then list.** Merge swap-app's local branch `cngn-v3-series`: without it its book-depth route refuses `cNGN-31DEC26-V3`, and both December tabs read "Dec". Then `listed = true`, applied through `with-matcher-mute.sh`. Listing is what shows a series on swap.numofx.com | Vercel, ECS | `/markets` lists it; `/book-depth?symbol=` gives its market |
+| 7 | `cngn3-book --propose` (March's 4 actions; the file's December 4 are checked, not proposed), then `cngn3-maker --series 31mar27 --maker-owner 0xB3ED…fb3c --propose` | vault | market 6 set up, disabled |
+| 8 | **Maker account:** `SERIES=31mar27 MAKER_OWNER=0xB3EDFaa2E841D120E268433EcBcA0FfA94D4fb3c USDC_AMOUNT=1350 scripts/ops/cngn_v3_maker_setup.sh`, then `--send` | owner | prints the account id |
+| 9 | **Maker:** in `infra/aws/cngn-future-v3.tf` set `cngn_v3_future_address`, `book_market_id` and `maker_account_id`; in `counts.auto.tfvars` `desired_count_market_maker_book_cngn_v3`. Apply as a dry run, read `preflight ok` and the mid, then `maker_dry_run = false` and apply. Redeploys execution-service (the canary gains the account) | ECS | the spline refreshes about every 50 s |
+| 10 | `cngn3-book-enable --series 31mar27 --propose` | vault | `markets(6).enabled` |
+| 11 | **List:** `listed = true`, applied through `with-matcher-mute.sh`. swap.numofx.com's book-depth route already accepts `cNGN-31MAR27` (swap-app's local branch `cngn-v3-series` was for December's `-V3` symbol: not needed) | ECS | `/markets` lists it; `/book-depth?symbol=` gives its market |
 | 12 | **command.numofx.com:** add the series to rfq-app `lib/venue/futures.ts`. Its NGN entry holds one `futureAsset`, used to name transactions (`transactions.ts`): it must become one a series | Vercel | the Mar month shows |
 | 13 | Roll the hedge (account 79) to March, in its own go-ahead: `test/fork/CngnFutureV3Fork.t.sol` covers it in one go with ~$3 of margin to spare | owner | — |
 | 14 | api-docs: the new markets, and engine market 4 | — | — |
 
-v2's series keeps its keeper, maker (#60) and listing until its 31 December close-out. The v2 keeper and the v3 ones
+v2's series keeps its keeper, maker (#60) and listing until its 31 December close-out; December v3's keeper settles its
+empty series the same day, three hours later. The v2 keeper and the v3 ones
 publish to one forward feed, each its own expiry. The liquidation keeper works per engine and needs nothing to cover
 market 4; add the future to `FUTURE` in `engine-keeper-v2.env` so `/health` shows its cap.
 
@@ -76,6 +78,8 @@ Expect one start line naming signer `0xd65F…3650`, this series' relayer and su
 carry mark (2026-12-20: ~0.000644 for March, ~0.000664 for December, on an index of 0.000666). Then `DRY_RUN=false`, restart,
 and commit the same change here. Undo: `systemctl disable --now` the instance, remove its drop-in.
 
+December's keeper can stop once `futureContracts(1798736400).settled` reads true (after 17:00 UTC on 31 December).
+
 **The index.** v3 takes a sample every 30 s and breaks on a gap over 2 minutes. The cNGN index is posted about every
 minute by `numo-perp-feeds-ssm` and stays readable for 20, so a short publisher outage does not break a fixing; a longer
 one does, and the keeper then opens recovery windows until the index is back.
@@ -93,5 +97,5 @@ plan against the live state); markets-service and the matcher with a v3 cNGN ser
 ## Undo
 
 - Before step 1 nothing is on chain. After it, a listed series cannot be unlisted; with the cap at 0 it settles empty.
-- After step 6: set the cap to the open interest to stop growth. After step 10: `setMarketParams(N, ..., false)`.
+- After step 6: set the cap to the open interest to stop growth. After step 10: `setMarketParams(6, ..., false)`.
 - After step 11: `listed = false`, applied the same way.

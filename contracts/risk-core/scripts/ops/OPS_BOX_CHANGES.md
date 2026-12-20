@@ -20,6 +20,9 @@ the only place the box's real state is written down. Newest first.
 - The box role (`numo-feed-publisher-profile`) reads `/numo/feeds/*`; the makers' keys reach ECS through
   `cngn-future-v3.tf`. Each goes into `check_signer_balance.py` `WALLETS` the day it is funded.
 - **Undo:** `aws ssm delete-parameter --name <parameter>` once its wallet is empty.
+- **Later the same day:** December v3 is not traded (owner's decision: v2's cNGN-31DEC26 already covers that day), so
+  `/numo/exchange/mm_book_cngn_v3_31dec26_private_key` (`0xA35c…97C3`, never funded: 0 ETH, 0 USDC, nonce 0) was
+  deleted. December's keeper relayer stays: the keeper must settle the series (docs/cngn-future-v3-runsheet.md).
 
 ## 2026-12-20 21:46–21:50 UTC: cNGN v3 future deployed and cngn3-setup landed: engine market 4 (runsheet steps 1–2; vault)
 

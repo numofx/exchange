@@ -18,7 +18,7 @@ set -euo pipefail
 : "${RPC_URL:?RPC_URL is required}" "${SERIES:?SERIES is required}" "${MAKER_OWNER:?MAKER_OWNER is required}"
 : "${USDC_AMOUNT:?USDC_AMOUNT (whole USDC) is required}"
 SEND=${1:-}
-case "$SERIES" in 31mar27|31dec26) ;; *) echo "SERIES is 31mar27 or 31dec26"; exit 1;; esac
+case "$SERIES" in 31mar27) ;; *) echo "SERIES is 31mar27: 31dec26 is deployed but never booked or made (propose_cngn_future_v3_batch.py BOOKED)"; exit 1;; esac
 [[ "$USDC_AMOUNT" =~ ^[1-9][0-9]{0,4}$ ]] || { echo "USDC_AMOUNT is whole USDC, under 100,000"; exit 1; }
 [[ -z "$SEND" || "$SEND" == --send ]] || { echo "unknown argument $SEND"; exit 1; }
 
