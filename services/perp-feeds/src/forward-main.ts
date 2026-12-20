@@ -103,27 +103,33 @@ export function postsReports(config: Pick<ForwardConfig, 'FUTURE_VERSION' | 'IND
 
 /**
  * INDEX_SOURCE against the chain, before anything runs: a Data Streams index named chainlink would go stale with no
- * one posting, and a Chainlink feed named streams has no adapter to post to. Each kind answers only its own getter.
+ * one posting, and a Chainlink feed named streams has no adapter to post to. Each kind answers only its own getter:
+ * adapter(), aggregator(), or a NumoSpotFeed's requiredSigners().
  */
 export async function checkIndexSource(
   config: Pick<ForwardConfig, 'FUTURE_VERSION' | 'INDEX_SOURCE' | 'INDEX_FEED'>,
   chain: Pick<ContractChain, 'read'>,
 ): Promise<void> {
   if (config.FUTURE_VERSION !== 'v3') return;
-  const answers = async (fn: 'adapter' | 'aggregator') =>
-    chain.read<Address>(config.INDEX_FEED, indexSourceAbi, fn).then(() => true, () => false);
-  const [adapter, aggregator] = [await answers('adapter'), await answers('aggregator')];
-  const want = config.INDEX_SOURCE === 'streams' ? adapter : aggregator;
-  const other = config.INDEX_SOURCE === 'streams' ? aggregator : adapter;
-  if (!want || other) {
+  const getters = { streams: 'adapter', chainlink: 'aggregator', signed: 'requiredSigners' } as const;
+  const answered: string[] = [];
+  for (const fn of Object.values(getters)) {
+    if (await chain.read(config.INDEX_FEED, indexSourceAbi, fn).then(() => true, () => false)) answered.push(`${fn}()`);
+  }
+  const want = `${getters[config.INDEX_SOURCE]}()`;
+  if (answered.length !== 1 || answered[0] !== want) {
     throw new Error(
-      `INDEX_SOURCE=${config.INDEX_SOURCE} but index feed ${config.INDEX_FEED} answers ` +
-        `adapter(): ${adapter}, aggregator(): ${aggregator}`,
+      `INDEX_SOURCE=${config.INDEX_SOURCE} expects index feed ${config.INDEX_FEED} to answer ${want} only; ` +
+        `it answers ${answered.join(', ') || 'none of them'}`,
     );
   }
 }
 
-export const indexSourceAbi = parseAbi(['function adapter() view returns (address)', 'function aggregator() view returns (address)']);
+export const indexSourceAbi = parseAbi([
+  'function adapter() view returns (address)',
+  'function aggregator() view returns (address)',
+  'function requiredSigners() view returns (uint8)',
+]);
 
 async function main() {
   // Every RPC call this process makes is counted and logged as "rpc_calls" each minute.
@@ -133,7 +139,7 @@ async function main() {
   const signer = await obtainSigner(config, alert);
   const chain = createChain(config, signer);
   // v3 on Data Streams: the index is an adapter, fresh only while reports are posted. Posting runs first each tick,
-  // so the mark and the fixing sample read a fresh index. On a Chainlink push feed nothing is posted.
+  // so the mark and the fixing sample read a fresh index. On a Chainlink or a signed feed nothing is posted here.
   await checkIndexSource(config, chain);
   const streams = postsReports(config) ? new StreamsPoster(config, chain, alert, await reportSource(config, chain)) : undefined;
   if (streams) {

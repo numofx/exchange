@@ -17,7 +17,7 @@ locals {
   # escrow credit (0.000001 cNGN), and the wrapper check sums every engine's.
   margin_engine_v1 = "0xA19E296021c9DF25b90D96C2A0793CC3D0800758"
   canary_other_managers = distinct([
-    for a in compact(concat([local.margin_engine_v1, var.cngn_future_manager_address], [for s in var.future_series : s.manager_address])) : lower(a)
+    for a in compact(concat([local.margin_engine_v1, var.cngn_future_manager_address], [for s in local.all_future_series : s.manager_address])) : lower(a)
   ])
   # The makers' accounts, each only once it is set: spot (#34), the v1 future (#32), EURC-USDC (#36), and the v2
   # futures (#39 cNGN-30NOV26, #40 EURC-30NOV26), and the options maker (market-maker-options.tf), whose getMargin
@@ -40,6 +40,8 @@ locals {
     [var.onchain_book_mxnb_maker_account_id],
     # The MXNB-31MAR27 maker once its account exists (empty until then: compact drops it).
     [var.onchain_book_mxnb_31mar27_maker_account_id],
+    # The v3 cNGN makers likewise (cngn-future-v3.tf).
+    [for k in sort(keys(local.cngn_v3_makers)) : local.cngn_v3_makers[k].maker_account_id],
     [var.mm_options_subaccount_id],
   ))
 }
@@ -55,6 +57,7 @@ resource "aws_cloudwatch_log_group" "tasks" {
     local.book_cngn_enabled ? ["market-maker-book-cngn", "cngn-rate"] : [],
     local.book_mxnb_enabled ? ["market-maker-book-mxnb", "mxn-rate"] : [],
     local.book_mxnb_31mar27_enabled ? ["market-maker-book-mxnb-31mar27", "mxn-rate-31mar27"] : [],
+    flatten([for k in keys(local.cngn_v3_makers) : ["market-maker-book-cngn-v3-${k}", "cngn-rate-v3-${k}"]]),
     [for k in keys(local.mm_future_v2_enabled) : "market-maker-future-v2-${k}"],
     [for k in keys(local.mm_options_enabled) : "market-maker-${k}"],
   ))
@@ -90,7 +93,7 @@ data "aws_iam_policy_document" "read_secrets" {
   statement {
     actions = local.use_ssm ? ["ssm:GetParameters"] : ["secretsmanager:GetSecretValue"]
     resources = concat(values(local.secret_arns), values(local.secret_arns_book_v2), values(local.secret_arns_book_cngn),
-    values(local.secret_arns_book_mxnb), values(local.secret_arns_book_mxnb_31mar27))
+    values(local.secret_arns_book_mxnb), values(local.secret_arns_book_mxnb_31mar27), values(local.secret_arns_book_cngn_v3))
   }
   statement {
     actions   = ["kms:Decrypt"]
@@ -144,9 +147,9 @@ locals {
   # Null fields are dropped from each series: markets-service reads an absent one as its default.
   future_series_env = concat(
     var.cngn_future_close_only ? [{ name = "CNGN_FUTURE_CLOSE_ONLY", value = "true" }] : [],
-    length(var.future_series) == 0 ? [] : [{
+    length(local.all_future_series) == 0 ? [] : [{
       name  = "FUTURE_SERIES"
-      value = jsonencode([for s in var.future_series : { for k, v in s : k => v if v != null }])
+      value = jsonencode(local.all_future_series)
     }],
     # OPTION_SERIES likewise: absent while empty, so listing options is the one apply that changes both task definitions.
     length(var.option_series) == 0 ? [] : [{

@@ -42,10 +42,11 @@ const envSchema = z
     /**
      * v3 only. Where the series' index comes from. streams: a StreamsIndexAdapter this process keeps fresh by posting
      * Data Streams reports (EURC). chainlink: a ChainlinkSpotFeed over a push aggregator that updates itself (MXN / USD
-     * for MXNB), so nothing is posted and no Data Streams credentials are needed. A stale index still alerts, as
+     * for MXNB), so nothing is posted and no Data Streams credentials are needed. signed: a NumoSpotFeed that the
+     * perp-feeds index publisher signs and posts (cNGN); this process only reads it. A stale index still alerts, as
      * forward-no-index and fixing-sample-failed. Checked against the chain at startup (checkIndexSource).
      */
-    INDEX_SOURCE: z.enum(['streams', 'chainlink']).default('streams'),
+    INDEX_SOURCE: z.enum(['streams', 'chainlink', 'signed']).default('streams'),
     /**
      * v3 only. Data Streams credentials (SSM /numo/data-streams/username and /hmac_secret, via the unit's wrapper),
      * the API host, and how old either stored report may get before this process posts newer ones.
@@ -132,11 +133,11 @@ const envSchema = z
     if (standIn && (env.STANDIN_BASE_USD === undefined || env.STANDIN_QUOTE_USD === undefined)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'DATA_STREAMS_STANDIN_KEY needs STANDIN_BASE_USD and STANDIN_QUOTE_USD' });
     }
-    if (env.INDEX_SOURCE === 'chainlink' && env.FUTURE_VERSION !== 'v3') {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'INDEX_SOURCE=chainlink is for a v3 future only' });
+    if (env.INDEX_SOURCE !== 'streams' && env.FUTURE_VERSION !== 'v3') {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `INDEX_SOURCE=${env.INDEX_SOURCE} is for a v3 future only` });
     }
-    if (env.INDEX_SOURCE === 'chainlink' && standIn) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'DATA_STREAMS_STANDIN_KEY posts reports: not with INDEX_SOURCE=chainlink' });
+    if (env.INDEX_SOURCE !== 'streams' && standIn) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `DATA_STREAMS_STANDIN_KEY posts reports: not with INDEX_SOURCE=${env.INDEX_SOURCE}` });
     }
     if (
       env.FUTURE_VERSION === 'v3' && env.INDEX_SOURCE === 'streams' && !standIn

@@ -115,6 +115,22 @@ func TestAFutureSeriesListIsRefusedWhenAmbiguousOrPartial(t *testing.T) {
 
 // v2's series alone (v1 delisted after 30NOV26 settles) still needs the shared stack and the chain;
 // close-only without v1's series is refused rather than ignored.
+// cNGN has two futures on 31 December 2026 (v2 at 14:00 UTC, v3 at 17:00): different expiries whose derived symbols are
+// the same day's, so v3's names itself (infra/aws/cngn-future-v3.tf).
+func TestTwoCNGNSeriesOnOneDayNeedAnExplicitSymbol(t *testing.T) {
+	v2 := `{"asset_address":"` + testV2Future + `","expiry":1798725600,"manager_address":"` + testV2Engine + `","kind":"linear","base_asset":"cNGN","contract_size":"1000000","taker_fee_bps":15}`
+	v3 := strings.Replace(strings.Replace(v2, testV2Future, testEURCFuture, 1), "1798725600", "1798736400", 1)
+	setLegacyFutureEnv(t)
+	t.Setenv("FUTURE_SERIES", "["+v2+","+v3+"]")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "two series are listed as cNGN-31DEC26") {
+		t.Fatalf("two series named cNGN-31DEC26: %v", err)
+	}
+	t.Setenv("FUTURE_SERIES", "["+v2+","+strings.Replace(v3, `"kind"`, `"symbol":"cNGN-31DEC26-V3","kind"`, 1)+"]")
+	if _, err := Load(); err != nil {
+		t.Fatalf("named apart: %v", err)
+	}
+}
+
 func TestFutureSeriesWithoutTheLegacySeries(t *testing.T) {
 	c := Config{
 		ChainRPCURL:                "http://rpc",

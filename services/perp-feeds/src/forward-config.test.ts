@@ -60,6 +60,8 @@ describe('forward config', () => {
     const config = loadForwardConfig(env({ ...v3, INDEX_SOURCE: 'chainlink' }));
     assert.equal(config.INDEX_SOURCE, 'chainlink');
     assert.equal(config.DATA_STREAMS_USERNAME, undefined);
+    assert.equal(loadForwardConfig(env({ ...v3, BASE_SYMBOL: 'cNGN', INDEX_SOURCE: 'signed' })).INDEX_SOURCE, 'signed');
+    assert.throws(() => loadForwardConfig(env({ ...v3, FUTURE_VERSION: 'v2', INDEX_SOURCE: 'signed' })), /v3 future only/);
   });
 
   it('refuses a Chainlink index off v3, and with the testnet stand-in', () => {
