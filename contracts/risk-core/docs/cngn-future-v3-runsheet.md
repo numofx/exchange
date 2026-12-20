@@ -1,6 +1,8 @@
 # cNGN futures on v3: deploy and services run-sheet (March and December)
 
-Prepared 2026-12-20. **Nothing here has been sent, installed or applied.** Each step that sends, installs or applies
+Prepared 2026-12-20. **Step 1 done 2026-12-20:** FutureAsset `0xF3C43E126A007a735Bf4EA190bDaAD8709D8867b` (nonces
+96 to 104 from the deployer, block 73059727 onward, carry 12.65%), ownership nominated to the vault. Nothing else sent,
+installed or applied. Each step that sends, installs or applies
 needs its own go-ahead, and what it changed goes in `scripts/ops/OPS_BOX_CHANGES.md` the same day.
 
 | | March | December |

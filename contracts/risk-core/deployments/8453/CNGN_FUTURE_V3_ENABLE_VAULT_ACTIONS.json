@@ -1,0 +1,16 @@
+[
+  {
+    "description": "tradeModule.setDatedFutureAsset(cngnFutureV3, true) [fills carry their price to the future]",
+    "to": "0xDea968188598BA0E3F58A56C0fdfF338C74F699f",
+    "value": "0",
+    "data": "0x0ddd8a04000000000000000000000000f3c43e126a007a735bf4ea190bdaad8709d8867b0000000000000000000000000000000000000000000000000000000000000001",
+    "digest": "0x2ba17c0aa6a687db935619e088abebac9b2656e270e448c201fc738d85b621c4"
+  },
+  {
+    "description": "cngnFutureV3.setTotalPositionCap(engineV2, 30 contracts) [opens it]",
+    "to": "0xF3C43E126A007a735Bf4EA190bDaAD8709D8867b",
+    "value": "0",
+    "data": "0x40a557bd0000000000000000000000000705219a1594d5fc5dc2573da4082caf3e1b0950000000000000000000000000000000000000000000000001a055690d9db80000",
+    "digest": "0x73c091075f3ae599db153af99562c24c2f9447221c9ce9bd636a62da6ba20c98"
+  }
+]

@@ -217,6 +217,51 @@
       "nonce": 80,
       "hash": "0x21f35b54860831c4d9abe5efcd41bf59530828c0b0e1f755fde1602d886cc1a3",
       "note": "deploy-book-custodian-v3.s.sol, 2026-12-01 (owner, keystore jason): CREATE BookCustodian 0x082e3Ad31D198fE4e04bD7ade5320B380DFA062C (owner the vault; allowed: engine v2, OnchainBook v3 as Book/Module/KeyModule, cash and the EURC asset)"
+    },
+    {
+      "nonce": 96,
+      "hash": "0x063a49bb648bc573c9ffd78425835d13800ffb238c964068024b208515da4e0c",
+      "note": "deploy-cngn-future-v3.s.sol: CREATE FutureAsset 0xF3C4\u2026867b (cNGN v3, engine market 4)"
+    },
+    {
+      "nonce": 97,
+      "hash": "0x07148b27245fe99c9ee50adb4eac102058a8d58ea83dd3944f60db85be44f957",
+      "note": "deploy-cngn-future-v3.s.sol: FutureAsset.setWhitelistManager"
+    },
+    {
+      "nonce": 98,
+      "hash": "0xe5d79b303e3224e63f4f67c27dfeecb8092e208102020428818162c386c489d5",
+      "note": "deploy-cngn-future-v3.s.sol: FutureAsset.setTotalPositionCap"
+    },
+    {
+      "nonce": 99,
+      "hash": "0x23756b5e8e9523074bb1db6e11841a608eb5f38f763269239449c33624e6091f",
+      "note": "deploy-cngn-future-v3.s.sol: FutureAsset.setMarkBounds"
+    },
+    {
+      "nonce": 100,
+      "hash": "0x91a9522434a788ae294cd0cafb85f8704fca2087de87db9f503e33705ba1396c",
+      "note": "deploy-cngn-future-v3.s.sol: FutureAsset.setForwardFeed"
+    },
+    {
+      "nonce": 101,
+      "hash": "0x9285a9cb826a2be8efbbede31e9620d30664cfb4ba28a3a336e962451ccc0d20",
+      "note": "deploy-cngn-future-v3.s.sol: FutureAsset.setIndexParams"
+    },
+    {
+      "nonce": 102,
+      "hash": "0xfc9d4efe9ce4e371427c6816e351aec2fb45b0eba7114b9124d361988a73e0c7",
+      "note": "deploy-cngn-future-v3.s.sol: FutureAsset.setContract cNGN-31MAR27 (subId 1806501600)"
+    },
+    {
+      "nonce": 103,
+      "hash": "0x079bc9474803fa4e32046d256224b7ecdbf8e08471c96587fb3982bbd45d757a",
+      "note": "deploy-cngn-future-v3.s.sol: FutureAsset.setContract cNGN-31DEC26 v3 (subId 1798736400)"
+    },
+    {
+      "nonce": 104,
+      "hash": "0x75a3056c2ab3ff8c547acd5ea46f80a94cf65658a68e6a9c8460d8edb0b84eb6",
+      "note": "deploy-cngn-future-v3.s.sol: FutureAsset.transferOwnership (vault, pending)"
     }
   ],
   "others": [

@@ -1,0 +1,25 @@
+{
+  "future": "0xF3C43E126A007a735Bf4EA190bDaAD8709D8867b",
+  "indexFeed": "0xFaC420d160C7c219A72DC676971670980bAC20a5",
+  "forwardFeed": "0x24474D8A95EB8Be9070ede58E09405B410c277Df",
+  "manager": "0x0705219a1594d5Fc5dC2573da4082cAf3e1B0950",
+  "book": "0x22B2c34c49Cf124D2eb8303F76b480470f36D3D1",
+  "deployer": "0x971Cd37fa58e4D5f6cd5FB3B7fE7DAAF735F2e9c",
+  "deployerNonce": 105,
+  "marketId": 4,
+  "carry": 126500000000000000,
+  "series": [
+    {
+      "symbol": "cNGN-31MAR27",
+      "subId": 1806501600,
+      "initialMark": 646636265189739,
+      "bookMarketId": 6
+    },
+    {
+      "symbol": "cNGN-31DEC26",
+      "subId": 1798736400,
+      "initialMark": 666702795312424,
+      "bookMarketId": 7
+    }
+  ]
+}
