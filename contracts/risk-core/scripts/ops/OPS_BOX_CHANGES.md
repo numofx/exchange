@@ -5,6 +5,22 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-21: cNGN v3 relayers funded and watched; both keepers installed in DRY RUN (runsheet steps 4–5)
+
+- **Funded** from `jason` (plain sends, nonces 105–106): March's relayer `0x0ec9…5dBF` 0.006 ETH
+  (`0x30abac00…5f0d`), December's `0x5459…876E` 0.003 ETH. March's maker `0xB3ED…fb3c` is not funded yet.
+- **Balance monitor:** `/home/ec2-user/exchange/contracts/risk-core/scripts/ops/check_signer_balance.py` replaced with
+  `11d61042`'s, which watches both relayers (0.00005 ETH/day each, v2 cNGN's rate until measured). The file it replaced
+  equalled `11d61042~1`'s; kept as `.bak-20261221`. Self-test passes on the box.
+- **Checkout** `/home/ec2-user/exchange-future-v3-cngn`, cloned and detached at `11d61042`, perp-feeds built (transient unit
+  `numo-cngn3-build`, finished).
+- **Keepers** `numo-future-feeds-v3@cngn-31mar27` and `@cngn-31dec26`: `/etc/numo/future-feeds-v3-cngn-<K>.env` from that
+  checkout (`DRY_RUN=true`), drop-in `numo-future-feeds-v3@cngn-<K>.service.d/checkout.conf` pointing at it, enabled and
+  started. Start lines: signer `0xd65F…3650` (KMS), each its own relayer and subId, DRY RUN. Carry marks on an index of
+  ~0.000673: March ~0.000651, December ~0.000671; the book reads 400 (no market yet), so both mark to carry.
+  `forward-mark-late` logs until the first live mark. Undo: `systemctl disable --now` the instance, remove its drop-in
+  and env file.
+
 ## 2026-12-20: cNGN v3 wallets created, not funded (runsheet step 4; SSM)
 
 - **Created** from the laptop, SecureString (`alias/aws/ssm`, `--no-overwrite`), each read back to its address; no key
