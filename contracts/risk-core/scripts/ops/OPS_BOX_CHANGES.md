@@ -5,6 +5,17 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-22 16:33–16:38 UTC: cNGN-31MAR27 v3 maker live on market 6, still disabled (runsheet step 9; ECS)
+
+Owner approved, 2026-12-22.
+- **Apply** of saved plan `cngn3-mm-live.tfplan`: `maker_dry_run = false`. 1 added, 1 changed, 1 destroyed (the task
+  definition; only `MM_BOOK_DRY_RUN` true → false). `wait-for-rollout.sh`: dry-run task `e1625cad…` STOPPED
+  (its last log 16:33:28) before the live one started (16:35:37); deployment COMPLETED 16:37.
+- **On chain from the maker wallet** (nonce 0 → 10, 0.000008 ETH so far): `setCurve` 1 and 2 (curve 2
+  `0xdb7b9208…b65b`), `registerMaker(80)` `0x33899dd2…b269`, then the first spline `0x8670518e…41d9` at offset
+  65,725 ticks (0.00065725), half spread 103; refreshed about every 55 s.
+- `cngn3-book-enable --series 31mar27` dry run from the laptop: every gate passes now that #80 is registered.
+
 ## 2026-12-22 16:18 UTC: cNGN-31MAR27 v3 maker applied, dry run; its sidecar image had expired from ECR, restored (runsheet step 9; ECS)
 
 Owner approved, 2026-12-22.
