@@ -5,6 +5,25 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-22 16:18 UTC: cNGN-31MAR27 v3 maker applied, dry run; its sidecar image is gone from ECR (runsheet step 9; ECS)
+
+Owner approved, 2026-12-22.
+- **Apply** of the saved plan `cngn3-mm.tfplan`: `cngn_v3_future_address` 0xF3C4…867b, `book_market_id` "6",
+  `maker_account_id` "80" (`cngn-future-v3.tf`); `desired_count_market_maker_book_cngn_v3 = { "31mar27" = 1 }` in the
+  gitignored `counts.auto.tfvars`. 5 added, 2 changed, 1 destroyed:
+  - Added: service and task definition `market-maker-book-cngn-v3-31mar27` (`MM_BOOK_DRY_RUN=true`), log groups
+    `market-maker-book-cngn-v3-31mar27` and `cngn-rate-v3-31mar27`.
+  - The key grant now covers `mm_book_cngn_v3_31mar27_private_key`.
+  - Execution service `SETTLEMENT_CANARY_ACCOUNTS` 60,58,77,78 → 60,58,77,78,80: revision 61 RUNNING, the old
+    revision-60 task STOPPED 16:19:03; rollout COMPLETED.
+- **The maker has not started.** ECS cannot pull `cngn-rate:c39ec1128990`: ECR's lifecycle rule ("keep the 30 most
+  recent builds") has expired it. The live cNGN v2 maker (#60, `market-maker-book-cngn` revision 10) runs the same tag
+  and keeps running only because its task already holds the image; it would not start again after a restart.
+  - Swept every ECS service's images against ECR: only `cngn-rate:c39ec1128990` (#60 and March) and
+    `market-maker:e1ef066eb680` (`market-maker-perp`, 0 replicas) are gone.
+  - Open: restore the image (rebuild `c39ec112`'s `services/cngn-rate` under its own tag), and stop the lifecycle rule
+    from expiring tags that task definitions still name.
+
 ## 2026-12-22: cNGN-31MAR27 v3 maker account #80 (runsheet step 8; owner, laptop)
 
 - Dry run (from here) then `--send` (owner) of `SERIES=31mar27 MAKER_OWNER=0xB3ED…fb3c USDC_AMOUNT=1350

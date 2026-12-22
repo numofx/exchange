@@ -13,7 +13,7 @@
 variable "cngn_v3_future_address" {
   description = "The v3 cNGN future (CNGN_FUTURE_V3.json .future). Empty until it is deployed: lists and quotes nothing."
   type        = string
-  default     = ""
+  default     = "0xF3C43E126A007a735Bf4EA190bDaAD8709D8867b" # CNGN_FUTURE_V3.json .future, deployed 2026-12-20
   validation {
     condition     = var.cngn_v3_future_address == "" || can(regex("^0x[0-9a-fA-F]{40}$", var.cngn_v3_future_address))
     error_message = "cngn_v3_future_address is an address or empty."
@@ -36,8 +36,8 @@ variable "cngn_v3_series" {
     "31mar27" = {
       symbol           = "cNGN-31MAR27"
       expiry           = 1806501600 # Wed 2027-03-31 14:00 UTC, last trade 13:30
-      book_market_id   = ""
-      maker_account_id = ""
+      book_market_id   = "6"        # cngn3-book, 2026-12-22 (disabled until cngn3-book-enable)
+      maker_account_id = "80"       # 0xB3ED…fb3c's, 1,350 USDC (2026-12-22)
       maker_dry_run    = true
       listed           = false
       curve            = "58@0,69@34,83@69,100@103,120@137,144@172,173@206,208@240,250@275,300@309"
