@@ -5,6 +5,21 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-22: cngn3-book and cngn3-maker proposed, March only (runsheet step 7; vault)
+
+Owner approved, 2026-12-22.
+- **Dry run** on the box (SSM `87a052be-…`): 5 gates passed, `nextMarketId` 6; the 4 digests match the laptop's.
+- **Proposing** as transient unit `numo-cngn3-book` (`run-with-ssm-mark.sh bash -c` running `cngn3-book --propose`,
+  then `cngn3-maker --series 31mar27 --maker-owner 0xB3ED…fb3c --propose`), one action at a time:
+
+  | # | Action | Digest | MPCVault |
+  |---|---|---|---|
+  | 0 | `book.createMarket`, market 6 | `0x3bb64366…95e8` | `406da411-…` |
+  | 1 | `book.setMarketParams`, 15 bps, disabled | `0x368355a7…35a1` | |
+  | 2 | `book.setSelfPricedTtlCap`, 60 s | `0x6e85ef46…0471` | |
+  | 3 | `book.setOrderParams`, 20 lots, 1000 orders | `0xe4b195b9…f398` | |
+  | m | `setMakerAllowed(0xB3ED…fb3c, true)` | | |
+
 ## 2026-12-22 ~15:52 UTC: cngn3-enable landed (runsheet step 6; vault)
 
 Owner approved, 2026-12-22.
