@@ -5,6 +5,18 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-22 15:47 UTC: cNGN v3 keepers live (runsheet step 5; systemd)
+
+Owner approved, 2026-12-22.
+- `/etc/numo/future-feeds-v3-cngn-31mar27.env` and `-31dec26.env` now have `DRY_RUN=false`; the dry-run copies are in
+  `.bak-dryrun`. sha256 of each matches the repo. Both restarted; 0 restarts before, both active after.
+- First live marks, both on carry (book still 400) on index 0.000680456:
+  - March `#1806501600`: 0.000658124, tx `0x02144cac…e9f7`.
+  - December `#1798736400`: 0.000678350, tx `0x7a417679…a8ac`.
+  - `futureContracts(…)` reads those marks back, `lastMarkTime` 1797954461. That clears the start-up
+    `forward-mark-late` (last mark 42 h old, from the deploy).
+- Undo: copy `.bak-dryrun` back over each env file and restart.
+
 ## 2026-12-21: cNGN v3 relayers funded and watched; both keepers installed in DRY RUN (runsheet steps 4–5)
 
 - **Funded** from `jason` (plain sends, nonces 105–106): March's relayer `0x0ec9…5dBF` 0.006 ETH
