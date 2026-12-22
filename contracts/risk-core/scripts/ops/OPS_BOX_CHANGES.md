@@ -5,6 +5,16 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-22 ~16:42 UTC: cNGN-31MAR27 v3 open on book market 6 (runsheet step 10; vault)
+
+Owner approved, 2026-12-22.
+- Box dry run (SSM `cc06709b-…`): 4 gates passed (1 maker on market 6); digest matches the laptop's.
+- Proposed as transient unit `numo-cngn3-book-enable` (`cngn3-book-enable --series 31mar27 --propose`):
+  `book.setMarketParams(6, ..., true)`, digest `0xd6f3679b…228d`, MPCVault `9f4c0890-…`, tx `0x561f1bb9…dc70`.
+  The unit exited after `cngn3-book-enable: done.`; re-read from the laptop: `landed`.
+- The maker keeps refreshing its spline (offset 65,725, half spread 103) on the open market.
+- Not yet listed: `/markets` and the app show it once `cngn_v3_series["31mar27"].listed = true` is applied.
+
 ## 2026-12-22 16:33–16:38 UTC: cNGN-31MAR27 v3 maker live on market 6, still disabled (runsheet step 9; ECS)
 
 Owner approved, 2026-12-22.
