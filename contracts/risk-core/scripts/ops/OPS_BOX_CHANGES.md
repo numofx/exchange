@@ -5,6 +5,14 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-22: cNGN-31MAR27 v3 maker account #80 (runsheet step 8; owner, laptop)
+
+- Dry run (from here) then `--send` (owner) of `SERIES=31mar27 MAKER_OWNER=0xB3ED…fb3c USDC_AMOUNT=1350
+  scripts/ops/cngn_v3_maker_setup.sh`, from the maker wallet:
+  - `createAccount`: account **#80**, `0x65671023…e2cb`; `ownerOf(80)` reads `0xB3ED…fb3c`.
+  - USDC approve `0x968dcb7d…d6d` and cash deposit `0xedd12018…f98a`: #80 holds 1,350 cash; the wallet 0 USDC.
+  - `setAssetAllowances(#80, book v3: future and cash)`: `0x81b77045…a220`.
+
 ## 2026-12-22: cNGN-31MAR27 v3 maker funded and watched (runsheet step 4; SSM)
 
 - **Funded** by the owner: March's maker `0xB3ED…fb3c` holds 0.1 ETH and 1,350 USDC (read back; nonce 0).
