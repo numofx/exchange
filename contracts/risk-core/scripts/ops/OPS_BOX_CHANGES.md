@@ -5,7 +5,7 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
-## 2026-12-22 16:18 UTC: cNGN-31MAR27 v3 maker applied, dry run; its sidecar image is gone from ECR (runsheet step 9; ECS)
+## 2026-12-22 16:18 UTC: cNGN-31MAR27 v3 maker applied, dry run; its sidecar image had expired from ECR, restored (runsheet step 9; ECS)
 
 Owner approved, 2026-12-22.
 - **Apply** of the saved plan `cngn3-mm.tfplan`: `cngn_v3_future_address` 0xF3C4…867b, `book_market_id` "6",
@@ -21,8 +21,14 @@ Owner approved, 2026-12-22.
   and keeps running only because its task already holds the image; it would not start again after a restart.
   - Swept every ECS service's images against ECR: only `cngn-rate:c39ec1128990` (#60 and March) and
     `market-maker:e1ef066eb680` (`market-maker-perp`, 0 replicas) are gone.
-  - Open: restore the image (rebuild `c39ec112`'s `services/cngn-rate` under its own tag), and stop the lifecycle rule
-    from expiring tags that task definitions still name.
+- **Image restored** by the owner, 16:2x UTC: `services/cngn-rate` rebuilt from a clean `c39ec112` worktree and pushed
+  as `cngn-rate:c39ec1128990` (manifest list `sha256:61c4a24e…386a`; all but one layer already in ECR). A rebuild of
+  the same tree, not the expired bytes. #60 can start again.
+- **Maker** task `e1625cad…` RUNNING 16:30 UTC, steady state: `preflight ok` on market 6 (not enabled), account 80,
+  owner `0xB3ED…fb3c`, expiry 1806501600. It would `setCurve` twice and `registerMaker` (dry run), with mid offset
+  65,740 ticks (0.00065740; the keeper's March mark is 0.000658) and half spread 103. The sidecar serves on 8787;
+  80 RPC calls a minute, all 200.
+- Open: stop the lifecycle rule from expiring tags that task definitions still name.
 
 ## 2026-12-22: cNGN-31MAR27 v3 maker account #80 (runsheet step 8; owner, laptop)
 
