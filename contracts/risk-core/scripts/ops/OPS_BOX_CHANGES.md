@@ -5,6 +5,22 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-22 ~15:52 UTC: cngn3-enable proposed (runsheet step 6; vault)
+
+Owner approved, 2026-12-22.
+- **Worktree** `/home/ec2-user/exchange-cngn-v3-ops` moved from `71fb9195` to `91681ebe` (detached, after `git fetch` in
+  `exchange-ops`; it was clean), so step 7 runs the March-only `BOOKED` proposer. The enable batch is the same in both.
+  The proposer's `--self-test` needs `out/`, which this worktree lacks; it passes on the laptop.
+- **Dry run** on the box (SSM `4750668a-…`): 7 gates passed, the SecurityModule covering $1,531 + $1,531 of $3,250.
+  Both digests match the laptop's.
+- **Proposing** as transient unit `numo-cngn3-enable` (`run-with-ssm-mark.sh propose_cngn_future_v3_batch.py
+  cngn3-enable --propose`, SSM `69b97be3-…`), one action at a time:
+
+  | # | Action | Digest | MPCVault |
+  |---|---|---|---|
+  | 0 | `tradeModule.setDatedFutureAsset(cngnFutureV3, true)` | `0x2ba17c0a…21c4` | `468e93e2-…` |
+  | 1 | `cngnFutureV3.setTotalPositionCap(engineV2, 30 contracts)` | `0x73c09107…a98c` | after 0 lands |
+
 ## 2026-12-22 15:47 UTC: cNGN v3 keepers live (runsheet step 5; systemd)
 
 Owner approved, 2026-12-22.
