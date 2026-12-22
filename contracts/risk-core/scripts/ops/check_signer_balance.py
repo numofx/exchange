@@ -66,6 +66,8 @@ WALLETS: list[tuple[str, str, float]] = [
   # its fixing, then stops once the series settles. Re-measure after a day live.
   ("cNGN-31MAR27 v3 keeper relayer", "0x0ec9E81ddD578dd8F7b9eEFaea854B6b5be35dBF", 0.00005),
   ("cNGN-31DEC26 v3 keeper relayer", "0x54598B04aE83Cd65c99C74470dfe4C2a1D55876E", 0.00005),
+  # cNGN-31MAR27 v3 book maker (funded 2026-12-22: 0.1 ETH, 1,350 USDC). #60's measured rate until its own is measured.
+  ("cNGN-31MAR27 v3 book maker", "0xB3EDFaa2E841D120E268433EcBcA0FfA94D4fb3c", 0.001),
   # The vault no longer marks (6 tx/day, 0.0000014 ETH/day), but a dry vault cannot approve a batch at all.
   ("vault", "0x1dcA42ab54Bd3862853A821F84B29BF65245F435", 0.00001),
 ]
@@ -213,6 +215,7 @@ def self_test() -> int:
   assert "0x3ACeFDe146161D1b9ca2fdB8a3B38122818d763f" in watched, "the cNGN-31DEC26 relayer is watched"
   assert "0x0ec9E81ddD578dd8F7b9eEFaea854B6b5be35dBF" in watched, "the cNGN-31MAR27 v3 relayer is watched"
   assert "0x54598B04aE83Cd65c99C74470dfe4C2a1D55876E" in watched, "the cNGN-31DEC26 v3 relayer is watched"
+  assert "0xB3EDFaa2E841D120E268433EcBcA0FfA94D4fb3c" in watched, "the cNGN-31MAR27 v3 maker is watched"
   assert "0x0AbAac33E5ab7E62dED100Be465032A3636b12e5" not in watched, "EURC-30NOV26's relayer is retired"
   # 2026-11-16: the v3 relayer at 0.002 ETH had under a day; the threshold must have fired at funding
   assert verdict("v3", "0x" + "0" * 40, 0.002, 0.0035, 7.0) is not None

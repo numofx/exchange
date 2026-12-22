@@ -5,6 +5,14 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-22: cNGN-31MAR27 v3 maker funded and watched (runsheet step 4; SSM)
+
+- **Funded** by the owner: March's maker `0xB3ED…fb3c` holds 0.1 ETH and 1,350 USDC (read back; nonce 0).
+- **Balance monitor:** `/home/ec2-user/exchange/contracts/risk-core/scripts/ops/check_signer_balance.py` replaced with
+  this commit's, which adds that maker at 0.001 ETH/day (#60's measured rate until its own is measured). The file it
+  replaced equalled `11d61042`'s (checked by sha256 before writing); kept as `.bak-20261222`. Self-test passes on the
+  box: 9 wallets.
+
 ## 2026-12-22: cngn3-book and cngn3-maker landed, March only: book market 6, disabled (runsheet step 7; vault)
 
 Owner approved, 2026-12-22.
