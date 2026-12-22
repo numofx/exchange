@@ -5,7 +5,7 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
-## 2026-12-22 ~15:52 UTC: cngn3-enable proposed (runsheet step 6; vault)
+## 2026-12-22 ~15:52 UTC: cngn3-enable landed (runsheet step 6; vault)
 
 Owner approved, 2026-12-22.
 - **Worktree** `/home/ec2-user/exchange-cngn-v3-ops` moved from `71fb9195` to `91681ebe` (detached, after `git fetch` in
@@ -16,10 +16,12 @@ Owner approved, 2026-12-22.
 - **Proposing** as transient unit `numo-cngn3-enable` (`run-with-ssm-mark.sh propose_cngn_future_v3_batch.py
   cngn3-enable --propose`, SSM `69b97be3-…`), one action at a time:
 
-  | # | Action | Digest | MPCVault |
-  |---|---|---|---|
-  | 0 | `tradeModule.setDatedFutureAsset(cngnFutureV3, true)` | `0x2ba17c0a…21c4` | `468e93e2-…` |
-  | 1 | `cngnFutureV3.setTotalPositionCap(engineV2, 30 contracts)` | `0x73c09107…a98c` | after 0 lands |
+  | # | Action | Digest | MPCVault | Tx |
+  |---|---|---|---|---|
+  | 0 | `tradeModule.setDatedFutureAsset(cngnFutureV3, true)` | `0x2ba17c0a…21c4` | `468e93e2-…` | `0xfe50ce5d…640c` (block 73,822,285) |
+  | 1 | `cngnFutureV3.setTotalPositionCap(engineV2, 30 contracts)` | `0x73c09107…a98c` | `1422be13-…` | `0x3f0ec932…f394` (block 73,822,382) |
+
+  Owner approved both; the unit exited after `cngn3-enable: done.` Re-read from the laptop: both actions `landed`.
 
 ## 2026-12-22 15:47 UTC: cNGN v3 keepers live (runsheet step 5; systemd)
 
