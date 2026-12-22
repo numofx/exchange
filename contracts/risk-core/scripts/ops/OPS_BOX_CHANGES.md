@@ -5,20 +5,24 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
-## 2026-12-22: cngn3-book and cngn3-maker proposed, March only (runsheet step 7; vault)
+## 2026-12-22: cngn3-book and cngn3-maker landed, March only: book market 6, disabled (runsheet step 7; vault)
 
 Owner approved, 2026-12-22.
 - **Dry run** on the box (SSM `87a052be-…`): 5 gates passed, `nextMarketId` 6; the 4 digests match the laptop's.
-- **Proposing** as transient unit `numo-cngn3-book` (`run-with-ssm-mark.sh bash -c` running `cngn3-book --propose`,
-  then `cngn3-maker --series 31mar27 --maker-owner 0xB3ED…fb3c --propose`), one action at a time:
+- **Proposed** as transient unit `numo-cngn3-book` (`run-with-ssm-mark.sh bash -c` running `cngn3-book --propose`,
+  then `cngn3-maker --series 31mar27 --maker-owner 0xB3ED…fb3c --propose`); the owner approved each; the unit exited
+  after `cngn3-maker: done.`:
 
-  | # | Action | Digest | MPCVault |
-  |---|---|---|---|
-  | 0 | `book.createMarket`, market 6 | `0x3bb64366…95e8` | `406da411-…` |
-  | 1 | `book.setMarketParams`, 15 bps, disabled | `0x368355a7…35a1` | |
-  | 2 | `book.setSelfPricedTtlCap`, 60 s | `0x6e85ef46…0471` | |
-  | 3 | `book.setOrderParams`, 20 lots, 1000 orders | `0xe4b195b9…f398` | |
-  | m | `setMakerAllowed(0xB3ED…fb3c, true)` | | |
+  | # | Action | Digest | MPCVault | Tx (block) |
+  |---|---|---|---|---|
+  | 0 | `book.createMarket`, market 6 | `0x3bb64366…95e8` | `406da411-…` | `0x886d76e2…df66` (73,823,566) |
+  | 1 | `book.setMarketParams`, 15 bps, disabled | `0x368355a7…35a1` | `866f251f-…` | `0x7847d9a9…53f4` (73,823,626) |
+  | 2 | `book.setSelfPricedTtlCap`, 60 s | `0x6e85ef46…0471` | `48d605c1-…` | `0x5bb65d1a…11bf` (73,823,701) |
+  | 3 | `book.setOrderParams`, 20 lots, 1000 orders | `0xe4b195b9…f398` | `e597496a-…` | `0xa1b1fe7c…4fa3` (73,823,787) |
+  | m | `setMakerAllowed(0xB3ED…fb3c, true)` | `0xa1b0d34c…60e7` | `58f4c191-…` | `0x886de8b1…7c02` (73,823,845) |
+
+- Re-read from the laptop: all five `landed`. `cngn3-book-enable --series 31mar27` refuses, as it should, on
+  `makers: 0 maker(s) registered on market 6` until March's maker account exists and quotes (steps 8–9).
 
 ## 2026-12-22 ~15:52 UTC: cngn3-enable landed (runsheet step 6; vault)
 
