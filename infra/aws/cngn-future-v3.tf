@@ -39,7 +39,7 @@ variable "cngn_v3_series" {
       book_market_id   = "6"        # cngn3-book, 2026-12-22 (disabled until cngn3-book-enable)
       maker_account_id = "80"       # 0xB3ED…fb3c's, 1,350 USDC (2026-12-22)
       maker_dry_run    = false      # live 2026-12-22 after dry run (preflight ok, mid 65,740)
-      listed           = false
+      listed           = true       # 2026-12-22, after market 6 opened
       curve            = "58@0,69@34,83@69,100@103,120@137,144@172,173@206,208@240,250@275,300@309"
       max_position     = 5000
     }

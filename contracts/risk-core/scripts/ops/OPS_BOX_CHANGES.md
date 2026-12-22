@@ -5,6 +5,17 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-22 16:48–16:52 UTC: cNGN-31MAR27 listed (runsheet step 11; ECS)
+
+Owner approved, 2026-12-22.
+- **Apply** of saved plan `cngn3-list.tfplan` (`listed = true`) through `with-matcher-mute.sh`: 2 added, 2 changed,
+  2 destroyed. The only env delta: `FUTURE_SERIES` gains `cNGN-31MAR27` (future 0xF3C4…867b, expiry 1806501600,
+  contract size 1,000,000, 15 bps, not close-only) on markets-service and the matcher.
+  - Matcher: old task `55e95057…` STOPPED, deployment COMPLETED, heartbeat 3.8 s old; matcher-dead unmuted.
+  - markets-service: revision 92 RUNNING, revision 91 STOPPED 16:50:58; COMPLETED.
+- `api.numofx.com/markets` lists `cNGN-31MAR27`; `/book-depth?symbol=cNGN-31MAR27` gives book 0x22b2…, market 6, best
+  bid 0.0006563, 1.505 contracts deep on the bid; app.numofx.com's `/api/book-depth` for it answers 200.
+
 ## 2026-12-22 ~16:42 UTC: cNGN-31MAR27 v3 open on book market 6 (runsheet step 10; vault)
 
 Owner approved, 2026-12-22.
