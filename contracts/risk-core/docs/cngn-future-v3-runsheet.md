@@ -40,7 +40,7 @@ market, maker or listing: `propose_cngn_future_v3_batch.py` (`BOOKED`), `cngn_v3
 | 10 | `cngn3-book-enable --series 31mar27 --propose` | vault | `markets(6).enabled` |
 | 11 | **List:** `listed = true`, applied through `with-matcher-mute.sh`. swap.numofx.com's book-depth route already accepts `cNGN-31MAR27` (swap-app's local branch `cngn-v3-series` was for December's `-V3` symbol: not needed) | ECS | `/markets` lists it; `/book-depth?symbol=` gives its market |
 | 12 | **command.numofx.com:** add the series to rfq-app `lib/venue/futures.ts`. Its NGN entry holds one `futureAsset`, used to name transactions (`transactions.ts`): it must become one a series | Vercel | the Mar month shows |
-| 13 | Roll the hedge (account 79) to March, in its own go-ahead: `test/fork/CngnFutureV3Fork.t.sol` covers it in one go with ~$3 of margin to spare | owner | — |
+| 13 | Roll the hedge (account 79) to March, in its own go-ahead. **Done 2026-12-29**, from `hedger`, rehearsed on a fork at head first: by 2026-12-29 both full shorts no longer fit (1.0 March reverts `OB_BelowMinFill`), so allowances (`0x5b897285…`), sell 0.9 March (`0xf3c8f30c…`), buy back v2 December (`0x2ff910be…`), sell 0.1 March (`0x0ea153bb…`, block 76,860,162). Short 1 March, 1M cNGN, IM $157.02, cash −$16.83 (−$13.82 before) | owner | v2 position 0, v3 March −1 |
 | 14 | api-docs: the new markets, and engine market 4 | — | — |
 
 v2's series keeps its keeper, maker (#60) and listing until its 31 December close-out; December v3's keeper settles its
