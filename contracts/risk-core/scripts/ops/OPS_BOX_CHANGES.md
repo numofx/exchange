@@ -5,6 +5,21 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-29 ~15:25 UTC: maker #60 (`market-maker-book-cngn`) redeployed after 42 h down (ECS)
+
+- **Down** since 2026-12-27 22:47 UTC (its last spline, `splines(2,60)`): the task stopped and every restart failed with
+  `CannotPullContainerError` on `cngn-rate:c39ec1128990@sha256:c94710f9…e18f`. That digest was the copy ECR's lifecycle
+  rule expired; the rebuild pushed 2026-12-22 under the same tag is `sha256:61c4a24e…386a`, but the service's existing
+  deployment kept the digest it resolved when it was created. The December v2 book (market 2) was empty meanwhile.
+- **Done**: `aws ecs update-service --cluster numo-exchange --service market-maker-book-cngn --force-new-deployment`,
+  deployment `ecs-svc/5198095294640126732`, task definition unchanged (`:10`, so no terraform drift). Task `c3c2a13c…`
+  runs `cngn-rate@sha256:61c4a24e…386a`.
+- **Read back**: `preflight ok` (market 2, account 60, last trade 2026-12-31 13:00 UTC), spline updated from `down` at
+  offset 67,363, half spread 103, refreshing ~55 s; `/book-depth?symbol=cNGN-31DEC26` asks 1 contract at 0.0006739.
+- **Same class, swept**: the 8 running tasks' pinned digests, all present except `viewer`'s `nats:2.10-alpine`
+  (pull-through cache; fails the same way on its next restart). Re-pushing a tag does not repair a running deployment:
+  force a new one. The lifecycle rule still needs fixing.
+
 ## 2026-12-29: options cap set to zero (MPCVault request `7bdb6d72-14b7-40da-858c-904b2b087c20`; ops box)
 
 Owner asked, 2026-12-29: close the retired cNGN options at the contract (follow-up to 2026-11-19's retirement, which
