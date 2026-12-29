@@ -550,7 +550,7 @@ For a cleaner local env, export the variables from `.env.example` or use your us
 
 ## Deploy (AWS ECS)
 
-Railway is no longer used (`railway.toml` is a leftover). The service runs on ECS in the `numo-exchange` cluster as
+Railway is no longer used. The service runs on ECS in the `numo-exchange` cluster as
 `markets-service` and `matcher` (one image, two binaries), with migrations in the separate `migrate` task definition.
 
 1. `infra/aws/build-and-push.sh` builds HEAD (clean tree only) and pushes `numo-exchange/markets:<sha12>` to ECR.
