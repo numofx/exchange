@@ -3,15 +3,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-API_BASE="${API_BASE:-https://markets-service-production.up.railway.app}"
+API_BASE="${API_BASE:-https://api.numofx.com}"
 API_BASE_PRIMARY="$API_BASE"
 API_BASE_BACKUP="${API_BASE_BACKUP:-${API_BASE_FALLBACK:-}}"
-if [ -z "$API_BASE_BACKUP" ] && [ -n "${RAILWAY_SERVICE_MARKETS_SERVICE_URL:-}" ]; then
-  case "$RAILWAY_SERVICE_MARKETS_SERVICE_URL" in
-    http://*|https://*) API_BASE_BACKUP="$RAILWAY_SERVICE_MARKETS_SERVICE_URL" ;;
-    *) API_BASE_BACKUP="https://$RAILWAY_SERVICE_MARKETS_SERVICE_URL" ;;
-  esac
-fi
 ASSET_ADDRESS="${ASSET_ADDRESS:-0xCE2846771074E20fEc739CF97a60E6075D1E464b}"
 SUB_ID="${SUB_ID:-1782777600}"
 

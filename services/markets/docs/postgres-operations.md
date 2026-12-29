@@ -1,40 +1,44 @@
 # Postgres operations: disk, WAL, retention
 
 Operational notes for the `markets-prod` Postgres that backs `services/markets`.
-Status: current. Scope: the Railway `Postgres` service and its volume.
+Status: current. Scope: the RDS instance `numo-exchange-pg` (Postgres 18.4, us-east-1), defined in
+`infra/aws/data.tf`. Until the move to AWS it ran on Railway; the incident below happened there.
 
-## Non-default server settings (NOT in this repo)
+## Server settings
 
-These were applied with `ALTER SYSTEM` and live in `postgresql.auto.conf` **on the
-volume**, not in version control. They survive restarts and redeploys, but a volume
-recreated from the Railway template comes back with the stock values:
+On RDS, `ALTER SYSTEM` is not allowed. Settings live in the parameter group `numo-exchange-pg18`
+(`infra/aws/data.tf`), so they are in version control. The only setting we change is
+`timezone = UTC` (applied on reboot).
 
-| Setting | Stock | Ours | Why |
-|---------|-------|------|-----|
-| `max_wal_size` | 1024MB | 128MB | Stock exceeded the entire 500MB volume, so WAL could fill the disk on its own. |
-| `min_wal_size` | 80MB | 32MB | Retains less preallocated WAL. |
+WAL uses the RDS defaults: `max_wal_size` 2048MB and `min_wal_size` 192MB (read 2026-12-29). The
+Railway-era limits (128MB and 32MB) were needed because the volume was only 500MB. On 20GB they
+are not needed. To change them, add a `parameter` block to `numo-exchange-pg18` and apply it with
+terraform; do not try to change them from psql.
 
-Both are SIGHUP-reloadable, so restoring them needs no restart:
-
-```sql
-ALTER SYSTEM SET max_wal_size = '128MB';
-ALTER SYSTEM SET min_wal_size = '32MB';
-SELECT pg_reload_conf();
-SELECT name, setting FROM pg_settings WHERE name IN ('max_wal_size','min_wal_size');
+```sh
+AWS_PROFILE=numo aws rds describe-db-parameters --region us-east-1 \
+  --db-parameter-group-name numo-exchange-pg18 \
+  --query "Parameters[?ParameterName=='max_wal_size'||ParameterName=='min_wal_size'].[ParameterName,ParameterValue]"
 ```
 
-**Keep `max_wal_size` below the volume size.** When the disk fills, Postgres PANICs on
-its next WAL write rather than failing the statement, and it then cannot complete crash
-recovery until the volume grows — see the incident note below.
+**Keep `max_wal_size` well below the free disk space.** When the disk fills, Postgres PANICs on
+its next WAL write instead of failing the statement. It then cannot complete crash recovery
+until the disk grows. See the incident below.
 
-## Volume
+## Storage
 
-Grown from **500MB to 5000MB** on 2026-07-27. Railway bills on used, not provisioned.
-Resizing redeploys the service (brief downtime), so it is not a live-incident quick fix —
-grow it *before* the disk is full, not after.
+20GB gp3 with storage autoscaling up to 100GB (`allocated_storage`, `max_allocated_storage`).
+RDS grows the disk without downtime when free space gets low, so a full disk is less likely
+than it was on Railway. It is still possible if writes are faster than autoscaling. On
+2026-12-29, 8.05GB was free.
 
-```
-railway volume list                      # size + usage (may lag; cross-check with metrics)
+There is no CloudWatch alarm on `FreeStorageSpace` yet. Check it by hand:
+
+```sh
+AWS_PROFILE=numo aws cloudwatch get-metric-statistics --region us-east-1 --namespace AWS/RDS \
+  --metric-name FreeStorageSpace --dimensions Name=DBInstanceIdentifier,Value=numo-exchange-pg \
+  --start-time "$(date -u -v-1H +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
+  --period 3600 --statistics Minimum
 ```
 
 ## Retention
@@ -124,6 +128,6 @@ To confirm it's ticking, look for a non-self connection `idle in transaction` ru
 
 ```sql
 SELECT pid, state, query FROM pg_stat_activity
-WHERE datname = 'railway' AND pid <> pg_backend_pid()
+WHERE datname = 'markets' AND pid <> pg_backend_pid()
   AND query ILIKE '%for update%' AND query ILIKE '%active_orders%';
 ```
