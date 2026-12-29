@@ -5,6 +5,19 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2026-12-29: options cap-to-zero proposed (MPCVault request `7bdb6d72-14b7-40da-858c-904b2b087c20`; ops box)
+
+Owner asked, 2026-12-29: close the retired cNGN options at the contract (follow-up to 2026-11-19's retirement, which
+delisted the book and stopped maker #44 but left `OptionAsset.totalPositionCap(MarginEngine v2)` at 2M cNGN).
+- **Copied** into `exchange-ops` (new files only, nothing existing touched, no `git pull`): `7cd3cf1f`'s
+  `contracts/risk-core/scripts/ops/propose_option_oi_cap_zero.py` (sha256 `580b6eba81f9…`) and
+  `contracts/risk-core/deployments/8453/OPTION_OI_CAP_ZERO_VAULT_ACTIONS.json` (sha256 `b4f2736bc4c6…`), both checked with
+  `sha256sum -c` on the box. Proposing from the laptop got HTTP 403 from MPCVault, so it went from the box.
+- **Dry run** on the box: vault 0x1dcA…F435 owns the asset, cap 2,000,000 -> 0, option open interest 0, the call simulates.
+- **Proposed:** `OptionAsset(0xA6a0…3821).setTotalPositionCap(MarginEngine v2 0x0705…0950, 0)`, digest
+  `0xc96ddd2c…b14e`, signing request `7bdb6d72-14b7-40da-858c-904b2b087c20`. **Pending the owner's approval**; confirm
+  with `--confirm 7bdb6d72-14b7-40da-858c-904b2b087c20`.
+
 ## 2026-12-22 16:48–16:52 UTC: cNGN-31MAR27 listed (runsheet step 11; ECS)
 
 Owner approved, 2026-12-22.
