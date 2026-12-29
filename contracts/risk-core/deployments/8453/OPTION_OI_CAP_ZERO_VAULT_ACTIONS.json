@@ -1,0 +1,9 @@
+[
+  {
+    "description": "OptionAsset.setTotalPositionCap(MarginEngine v2, 0) [options retired 2026-11-19: no new option open interest on chain, closing unaffected]",
+    "to": "0xA6a05dC25127CecbC048C7e6CBE35e1c8e503821",
+    "value": "0",
+    "data": "0x40a557bd0000000000000000000000000705219a1594d5fc5dc2573da4082caf3e1b09500000000000000000000000000000000000000000000000000000000000000000",
+    "digest": "0xc96ddd2c1f54d2e8c01e9fde95163b70d3c4cdfc1e56ab5e01791a4ffd0db14e"
+  }
+]
