@@ -1,6 +1,6 @@
 pragma solidity ^0.8.18;
 
-import "../utils/CCTSATestUtils.sol";
+import "../utils/LBTSATestUtils.sol";
 /*
 Admin
 - ✅set TSA params within bounds
@@ -8,16 +8,16 @@ Admin
 - ✅set and revoke share keeper
 */
 
-contract CCTSA_BaseTSA_Admin is CCTSATestUtils {
+contract BaseTSA_Admin is LBTSATestUtils {
   function setUp() public override {
     super.setUp();
     deployPredeposit(address(0));
-    upgradeToCCTSA(MARKET);
-    setupCCTSA();
+    upgradeToLBTSA();
+    setupLBTSA();
   }
 
   function testCanSetTSAParams() public {
-    BaseTSA.BaseTSAAddresses memory baseAddresses = cctsa.getBaseTSAAddresses();
+    BaseTSA.BaseTSAAddresses memory baseAddresses = lbtsa.getBaseTSAAddresses();
 
     assertEq(address(baseAddresses.subAccounts), address(subAccounts));
     assertEq(address(baseAddresses.auction), address(auction));
@@ -27,54 +27,54 @@ contract CCTSA_BaseTSA_Admin is CCTSATestUtils {
     assertEq(address(baseAddresses.manager), address(srm));
     assertEq(address(baseAddresses.matching), address(matching));
 
-    BaseTSA.TSAParams memory params = cctsa.getTSAParams();
+    BaseTSA.TSAParams memory params = lbtsa.getTSAParams();
 
     params.managementFee = 0.02e18 + 1;
 
     vm.expectRevert(BaseTSA.BTSA_InvalidParams.selector);
-    cctsa.setTSAParams(params);
+    lbtsa.setTSAParams(params);
 
     params.managementFee = 0.02e18;
     params.depositScale = 10e18;
     params.withdrawScale = 8e18;
 
     vm.expectRevert(BaseTSA.BTSA_InvalidParams.selector);
-    cctsa.setTSAParams(params);
+    lbtsa.setTSAParams(params);
 
     params.withdrawScale = 12e18;
 
     vm.expectRevert(BaseTSA.BTSA_InvalidParams.selector);
-    cctsa.setTSAParams(params);
+    lbtsa.setTSAParams(params);
 
     params.depositScale = 1;
     params.withdrawScale = 0;
 
     // division by 0
     vm.expectRevert();
-    cctsa.setTSAParams(params);
+    lbtsa.setTSAParams(params);
 
     params.depositScale = 0;
     params.withdrawScale = 1;
 
     vm.expectRevert(BaseTSA.BTSA_InvalidParams.selector);
-    cctsa.setTSAParams(params);
+    lbtsa.setTSAParams(params);
   }
 
   function testCanApproveModule() public {
-    cctsa.approveModule(address(tradeModule), type(uint).max);
+    lbtsa.approveModule(address(tradeModule), type(uint).max);
     assertEq(markets[MARKET].erc20.allowance(address(tsa), address(tradeModule)), type(uint).max);
 
-    cctsa.approveModule(address(tradeModule), 0);
+    lbtsa.approveModule(address(tradeModule), 0);
     assertEq(markets[MARKET].erc20.allowance(address(tsa), address(tradeModule)), 0);
 
     vm.expectRevert(BaseTSA.BTSA_ModuleNotPartOfMatching.selector);
-    cctsa.approveModule(address(alice), type(uint).max);
+    lbtsa.approveModule(address(alice), type(uint).max);
   }
 
   function testCanSetShareKeeper() public {
-    cctsa.setShareKeeper(address(this), true);
-    assertTrue(cctsa.shareKeeper(address(this)));
-    cctsa.setShareKeeper(address(this), false);
+    lbtsa.setShareKeeper(address(this), true);
+    assertTrue(lbtsa.shareKeeper(address(this)));
+    lbtsa.setShareKeeper(address(this), false);
     assertTrue(!tsa.shareKeeper(address(this)));
   }
 }

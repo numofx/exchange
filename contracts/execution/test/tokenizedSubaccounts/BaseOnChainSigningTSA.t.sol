@@ -1,6 +1,6 @@
 pragma solidity ^0.8.18;
 
-import "./utils/CCTSATestUtils.sol";
+import "./utils/LBTSATestUtils.sol";
 /*
 Tests for TSA signing
 - ✅only signers can sign
@@ -12,12 +12,12 @@ Tests for TSA signing
 - ✅signatures can be verified
 */
 
-contract CCTSA_BaseOnChainSigningTSATests is CCTSATestUtils {
+contract BaseOnChainSigningTSATests is LBTSATestUtils {
   function setUp() public override {
     super.setUp();
     deployPredeposit(address(0));
-    upgradeToCCTSA(MARKET);
-    setupCCTSA();
+    upgradeToLBTSA();
+    setupLBTSA();
     _depositToTSA(1e18);
   }
 

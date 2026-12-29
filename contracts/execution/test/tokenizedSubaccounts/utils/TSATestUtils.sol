@@ -8,9 +8,10 @@ import {
   ITransparentUpgradeableProxy
 } from "openzeppelin/proxy/transparent/TransparentUpgradeableProxy.sol";
 import {ProxyAdmin} from "openzeppelin/proxy/transparent/ProxyAdmin.sol";
-import {BaseTSA, BaseOnChainSigningTSA, CollateralManagementTSA} from "../../../src/tokenizedSubaccounts/CCTSA.sol";
+import {BaseTSA} from "../../../src/tokenizedSubaccounts/BaseTSA.sol";
+import {BaseOnChainSigningTSA} from "../../../src/tokenizedSubaccounts/BaseOnChainSigningTSA.sol";
+import {CollateralManagementTSA} from "../../../src/tokenizedSubaccounts/CollateralManagementTSA.sol";
 import {LeveragedBasisTSA} from "../../../src/tokenizedSubaccounts/LevBasisTSA.sol";
-import {PrincipalProtectedTSA} from "../../../src/tokenizedSubaccounts/PPTSA.sol";
 
 import {OptionEncoding} from "numo-utils/encoding/OptionEncoding.sol";
 

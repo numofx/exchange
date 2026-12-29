@@ -13,6 +13,11 @@ Each subaccount can hold a different type of asset, and the assets in each subac
 
 The `tokenizedSubaccounts` directory is organized as follows:
 
-- `CCTSA.sol`: This is an implementation of the TSA, which allows users to deposit any erc20 accepted by numo protocol, and sell covered calls using it.
-- `TSATestUtils.sol`: This contract includes helper functions for writing tests for the `CCTSA` contract.
-- `CCTSATest.t.sol`: This file contains tests for the `CCTSA` contract.
+- `BaseTSA.sol`, `BaseOnChainSigningTSA.sol`, `CollateralManagementTSA.sol`: the shared vault base: deposits, withdrawals,
+  fees, signed actions and collateral management.
+- `LevBasisTSA.sol`: a leveraged basis vault (spot against perps), the one concrete vault kept.
+- `TSAShareHandler.sol`: batches share deposits and withdrawals; deployed on Base (`deployments/8453/matching.json`).
+- `TSA.sol`: the vault's share token.
+
+The covered-call (`CCTSA`) and principal-protected (`PPTSA`) vaults were removed with the options market's retirement
+(2026-11-19); nothing deployed them. The shared tests in `test/tokenizedSubaccounts` run on `LevBasisTSA`.

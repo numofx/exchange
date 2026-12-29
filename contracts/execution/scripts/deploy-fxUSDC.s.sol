@@ -15,8 +15,6 @@ import {IWithdrawalModule} from "../src/interfaces/IWithdrawalModule.sol";
 import {ITradeModule} from "../src/interfaces/ITradeModule.sol";
 import {ISpotFeed} from "v2-core/src/interfaces/ISpotFeed.sol";
 import {IWrappedERC20Asset} from "v2-core/src/interfaces/IWrappedERC20Asset.sol";
-import "../src/tokenizedSubaccounts/CCTSA.sol";
-import "../src/tokenizedSubaccounts/PPTSA.sol";
 import "openzeppelin/proxy/transparent/TransparentUpgradeableProxy.sol";
 import {TokenizedSubAccount} from "../src/tokenizedSubaccounts/TSA.sol";
 import "openzeppelin/proxy/transparent/ProxyAdmin.sol";

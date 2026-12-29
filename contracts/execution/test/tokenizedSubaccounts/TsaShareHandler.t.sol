@@ -2,7 +2,7 @@
 pragma solidity ^0.8.18;
 
 import "forge-std/console2.sol";
-import "./utils/CCTSATestUtils.sol";
+import "./utils/LBTSATestUtils.sol";
 import "../../src/tokenizedSubaccounts/TSAShareHandler.sol";
 
 contract MockConnector {
@@ -42,8 +42,8 @@ contract MockBridge {
   }
 }
 
-/// @notice Very rough integration test for CCTSA
-contract TSAShareHandlerTest is CCTSATestUtils {
+/// @notice Very rough integration test for the share handler, on a LevBasisTSA
+contract TSAShareHandlerTest is LBTSATestUtils {
   TSAShareHandler shareHandler;
 
   address bridgeIn;
@@ -55,8 +55,8 @@ contract TSAShareHandlerTest is CCTSATestUtils {
   function setUp() public override {
     super.setUp();
     deployPredeposit(address(markets[MARKET].erc20));
-    upgradeToCCTSA(MARKET);
-    setupCCTSA();
+    upgradeToLBTSA();
+    setupLBTSA();
 
     bridgeIn = address(new MockBridge(address(markets[MARKET].erc20)));
     bridgeOut = address(new MockBridge(address(tsa)));
