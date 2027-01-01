@@ -5,6 +5,16 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2027-01-01 ~14:15 UTC: the five book makers stopped (ECS)
+
+Owner approved, 2027-01-01, after the managers were paused (below): the makers cannot trade and would spend ETH on failed
+sends.
+- **Done:** `aws ecs update-service --desired-count 0` on `market-maker-book-v2` (#58), `-cngn` (#60),
+  `-cngn-v3-31mar27` (#80), `-mxnb` (#77) and `-mxnb-31mar27` (#78). Read back: desired 0, running 0 on each.
+- **Terraform:** the same counts set to 0 in the operator's local `counts.auto.tfvars` (gitignored), so an apply from that
+  checkout does not restart them. Any other checkout's copy still says 1: change it before applying.
+- **Not touched:** keepers, markets-service, matcher, execution, the app.
+
 ## 2027-01-01: MarginEngine v2, v1 and the perp manager paused (guardian, `cast send`)
 
 Owner approved, 2027-01-01, as incident containment.
