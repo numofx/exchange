@@ -5,6 +5,21 @@ is not provisioned from this repo: its checkout at `/home/ec2-user/exchange` is 
 `bf9da89` (2026-07-22) and individual files are copied over it. Until that is fixed, this file is
 the only place the box's real state is written down. Newest first.
 
+## 2027-01-01: MarginEngine v2, v1 and the perp manager paused (guardian, `cast send`)
+
+Owner approved, 2027-01-01, as incident containment.
+- **Sent** from the guardian `0xDb7137Fc6e3437Bd6D8923A94b0af746Ea463C31` (KMS `alias/numo-exchange-perp-guardian`),
+  `setAdjustmentsPaused(true)` on:
+  - MarginEngine v2 `0x0705219a1594d5Fc5dC2573da4082cAf3e1B0950`: tx
+    `0xff8fea38bb6b32cf390850ac9b585893f1adfb5af95e2b8744e80fe5ea048563`, block 78109524, status 1.
+  - Perp manager `0xDE0423D0a1E15536265C9513d2e0c10DAb5835D4`: tx
+    `0x36abb398d510ca4ce5928349d2afcc507342ae3df3185c0f70fc139e791212ae`, block 78109546, status 1.
+  - MarginEngine v1 `0xA19E296021c9DF25b90D96C2A0793CC3D0800758`: tx
+    `0x380eb54ab0c7efd0d24c1d0782ed3602efde15bb8917ff903e8780be89879dc6`, block 78110494, status 1.
+- **Read back** from two RPCs: `adjustmentsPaused() = true` on all three.
+- **Effect:** deposits, trades and withdrawals on all three revert, and so do auctions that charge a fee and insolvency payouts.
+- **Do not unpause** without the owner's explicit go-ahead. No service was stopped or redeployed.
+
 ## 2026-12-29 ~15:25 UTC: maker #60 (`market-maker-book-cngn`) redeployed after 42 h down (ECS)
 
 - **Down** since 2026-12-27 22:47 UTC (its last spline, `splines(2,60)`): the task stopped and every restart failed with
