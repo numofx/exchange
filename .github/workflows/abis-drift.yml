@@ -9,10 +9,12 @@ on:
     paths:
       - 'contracts/execution/**'
       - 'packages/abis/**'
+      - '.github/workflows/abis-drift.yml'
   pull_request:
     paths:
       - 'contracts/execution/**'
       - 'packages/abis/**'
+      - '.github/workflows/abis-drift.yml'
 jobs:
   drift:
     runs-on: ubuntu-latest
@@ -21,6 +23,8 @@ jobs:
         with:
           submodules: recursive
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: "1.7.1"  # the same exact pin as contracts-risk-core.yml
       - run: cd contracts/execution && forge build
       - run: node packages/abis/scripts/generate.mjs
       - name: fail on drift

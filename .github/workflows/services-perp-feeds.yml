@@ -43,6 +43,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: "1.7.1"  # the same exact pin as contracts-risk-core.yml
       - run: pnpm install --frozen-lockfile
       # the forward publisher signs through @numo/kms-signer, which resolves from its dist
       - run: pnpm --filter @numo/kms-signer build
